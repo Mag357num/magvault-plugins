@@ -1,0 +1,40 @@
+{
+  "name": "gitfourchette-app",
+  "displayName": "GitFourchette",
+  "version": "0.1.0",
+  "description": "Open-source lightweight Qt Git GUI client (GPLv3) for tracking MagVault environment and source changes.",
+  "icon": "icon.png",
+  "engines": { "cage": ">=0.2.1" },
+  "kind": "guest",
+  "permissions": [],
+  "categories": ["developer"],
+  "contributes": {
+    "desktopApps": [
+      {
+        "id": "gitfourchette",
+        "title": "GitFourchette",
+        "icon": "icon.png",
+        "source": {
+          "type": "archive",
+          "resolve": ["resolve.py"],
+          "hosts": ["github.com", "codeload.github.com"]
+        },
+        "command": [
+          "run.sh"
+        ],
+        "packages": [
+          "python3",
+          "python3-pyqt6",
+          "python3-pyqt6.qtsvg",
+          "qt6-svg-plugins",
+          "qt6-gtk-platformtheme",
+          "qt6-qpa-plugins",
+          "python3-pygit2",
+          "python3-pygments",
+          "libxcb-cursor0",
+          "git"
+        ]
+      }
+    ]
+  }
+}

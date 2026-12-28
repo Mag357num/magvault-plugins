@@ -1,0 +1,122 @@
+name: build-pr-submission
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number created by the submission gateway"
+        required: true
+        type: string
+      branch:
+        description: "Submission branch name (must start with submit/)"
+        required: true
+        type: string
+      plugin_name:
+        description: "Single plugin directory name modified by the submission"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: submission-pr-${{ inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  pack-submission:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate inputs
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+          BRANCH: ${{ inputs.branch }}
+          PLUGIN_NAME: ${{ inputs.plugin_name }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "invalid pr_number"; exit 1; }
+          [[ "$BRANCH" =~ ^submit/[a-z0-9][a-z0-9._/-]{1,120}$ ]] || { echo "invalid branch"; exit 1; }
+          [[ "$PLUGIN_NAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || { echo "invalid plugin_name"; exit 1; }
+
+      - name: Checkout trusted main scripts
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: trusted-main
+
+      - name: Checkout submission branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+          path: pr-work
+
+      - name: Verify changed paths stay strictly inside plugins/<plugin_name>, authors.json, and own dist archive
+        env:
+          PLUGIN_NAME: ${{ inputs.plugin_name }}
+        run: |
+          set -euo pipefail
+          git -C pr-work fetch origin main:refs/remotes/origin/main
+          CHANGED=$(git -C pr-work diff --name-only origin/main...HEAD)
+          if [ -z "$CHANGED" ]; then
+            echo "No changed files found in submission branch."
+            exit 1
+          fi
+          while IFS= read -r file; do
+            case "$file" in
+              "plugins/${PLUGIN_NAME}/"*|"authors.json"|"index.json"|"dist/${PLUGIN_NAME}-"*.tar.gz)
+                ;;
+              *)
+                echo "Disallowed path modified by submission PR: $file"
+                exit 1
+                ;;
+            esac
+          done <<< "$CHANGED"
+
+      - name: Pack plugin using trusted main scripts/build.py
+        id: pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          PLUGIN_NAME: ${{ inputs.plugin_name }}
+        run: |
+          set -euo pipefail
+          # Restore dist/ and index.json to origin/main so same-PR revisions before merge
+          # rebuild only unreleased archives while keeping published main archives immutable.
+          git -C pr-work checkout origin/main -- dist index.json 2>/dev/null || true
+          for f in pr-work/dist/"${PLUGIN_NAME}"-*.tar.gz; do
+            [ -e "$f" ] || continue
+            rel="${f#pr-work/}"
+            if ! git -C pr-work cat-file -e "origin/main:${rel}" 2>/dev/null; then
+              rm -f "$f"
+            fi
+          done
+          # Copy trusted build scripts from main so untrusted PR data is never executed.
+          cp trusted-main/scripts/build.py pr-work/scripts/build.py
+          cp trusted-main/scripts/launcher.py pr-work/scripts/launcher.py
+          if ! OUTPUT=$(cd pr-work && python3 scripts/build.py 2>&1); then
+            echo "$OUTPUT"
+            BODY=$(printf 'Automatic packaging check failed for this submission:\n\n```text\n%s\n```\n' "$OUTPUT")
+            gh pr comment "$PR_NUMBER" --body "$BODY"
+            exit 1
+          fi
+          (cd pr-work && python3 scripts/build.py --check)
+
+      - name: Commit dist/ and index.json back to submission branch
+        env:
+          BRANCH: ${{ inputs.branch }}
+          PLUGIN_NAME: ${{ inputs.plugin_name }}
+        run: |
+          set -euo pipefail
+          cd pr-work
+          git checkout -- scripts/build.py scripts/launcher.py
+          git add dist/ index.json
+          if git diff --cached --quiet; then
+            echo "dist/ and index.json are already up to date."
+            exit 0
+          fi
+          git config user.name "magvault-plugins-bot[bot]"
+          git config user.email "magvault-plugins-bot[bot]@users.noreply.github.com"
+          git commit -m "Build dist archive and index for ${PLUGIN_NAME}"
+          git push origin "HEAD:${BRANCH}"

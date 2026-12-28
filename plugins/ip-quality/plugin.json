@@ -1,0 +1,29 @@
+{
+  "name": "ip-quality",
+  "displayName": "IP Quality Check",
+  "version": "3.0.0",
+  "description": "Open the ip.net.coffee exit-IP check page in the isolated browser.",
+  "icon": "icon.svg",
+  "engines": {
+    "cage": ">=0.2.1"
+  },
+  "kind": "guest",
+  "permissions": [],
+  "categories": [
+    "network"
+  ],
+  "contributes": {
+    "views": [
+      {
+        "id": "report",
+        "title": "IP Quality Check",
+        "icon": "icon.svg",
+        "entry": "view/index.html",
+        "presentation": "page",
+        "openUrls": [
+          "https://ip.net.coffee/claude/"
+        ]
+      }
+    ]
+  }
+}

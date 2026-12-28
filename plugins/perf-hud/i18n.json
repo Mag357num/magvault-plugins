@@ -1,0 +1,62 @@
+{
+  "zh-CN": {
+    "displayName": "性能浮窗",
+    "description": "实时查看资源阻塞、最近 60 秒峰值、磁盘延迟，以及各应用的 CPU、内存、帧率与帧间隔。"
+  },
+  "zh-TW": {
+    "displayName": "效能浮窗",
+    "description": "即時查看資源阻塞、最近 60 秒峰值、磁碟延遲，以及各應用程式的 CPU、記憶體、幀率與幀間隔。"
+  },
+  "ru": {
+    "displayName": "Монитор производительности",
+    "description": "Плавающая панель с задержками ресурсов, пиками за 60 секунд, задержкой диска, CPU, памятью и временем кадра приложений."
+  },
+  "ar": {
+    "displayName": "لوحة الأداء العائمة",
+    "description": "عرض مباشر لاختناقات الموارد وذروة 60 ثانية وزمن استجابة القرص واستهلاك المعالج والذاكرة ومعدل الإطارات لكل تطبيق."
+  },
+  "fa": {
+    "displayName": "پنجره شناور عملکرد",
+    "description": "نمایش زنده تاخیر منابع، اوج ۶۰ ثانیه‌ای، تاخیر دیسک و میزان CPU، حافظه و زمان فریم هر برنامه."
+  },
+  "ko": {
+    "displayName": "성능 오버레이",
+    "description": "실시간 리소스 지연, 최근 60초 최고치, 디스크 지연 및 앱별 CPU·메모리·프레임 타이밍을 표시합니다."
+  },
+  "es": {
+    "displayName": "Monitor de rendimiento",
+    "description": "Panel flotante con bloqueos de recursos en vivo, picos de 60 s, latencia de disco, CPU, memoria y tiempos de fotograma."
+  },
+  "my": {
+    "displayName": "စွမ်းဆောင်ရည် ပြကွက်",
+    "description": "အရင်းအမြစ်နှောင့်နှေးမှု၊ ၆၀ စက္ကန့်အမြင့်ဆုံးတန်ဖိုး၊ ဒစ်ခ်နှောင့်နှေးမှုနှင့် အက်ပ်အလိုက် CPU၊ မမ်မိုရီနှင့် ဖရိမ်အချိန်များကို တိုက်ရိုက်ကြည့်ရှုပါ။"
+  },
+  "be": {
+    "displayName": "Манітор прадукцыйнасці",
+    "description": "Плавальная панэль з затрымкамі рэсурсаў, пікамі за 60 секунд, затрымкай дыска, CPU, памяццю і часам кадра праграм."
+  },
+  "ps": {
+    "displayName": "د فعالیت څارونکی",
+    "description": "د سرچینو ځنډ، د ۶۰ ثانیو لوړې کچې، د ډیسک ځنډ، او د هر پروګرام CPU، حافظه او د چوکاټ وخت په ژوندۍ بڼه ښيي."
+  },
+  "prs": {
+    "displayName": "پنجره شناور عملکرد",
+    "description": "نمایش زنده توقف منابع، اوج ۶۰ ثانیه‌ای، تاخیر دیسک و CPU، حافظه و زمان فریم هر برنامه."
+  },
+  "am": {
+    "displayName": "የአፈጻጸም መከታተያ",
+    "description": "የሀብት መዘግየት፣ የ60 ሰከንድ ከፍተኛ መጠን፣ የዲስክ መዘግየት እና የእያንዳንዱ መተግበሪያ CPU፣ ማህደረ ትውስታ እና የፍሬም ጊዜን በቀጥታ ያሳያል።"
+  },
+  "so": {
+    "displayName": "Shaashadda Waxqabadka",
+    "description": "Waxay si toos ah u muujisaa dib-u-dhaca kheyraadka, heerkii ugu sarreeyay 60-kii ilbiriqsi, dib-u-dhaca diskiga, CPU, xusuusta iyo waqtiga fremka."
+  },
+  "ti": {
+    "displayName": "መከታተሊ ኣፈጻጽማ",
+    "description": "ቀጥታዊ ምድንጓይ ጸጋታት፣ ናይ 60 ካልኢት ዝለዓለ መጠን፣ ምድንጓይ ዲስክን ናይ ነፍሲ ወከፍ መተግበሪ CPU፣ መዘከርታን ግዜ ፍሬምን የርኢ።"
+  },
+  "fr": {
+    "displayName": "Moniteur de performances",
+    "description": "Superposition affichant en direct les blocages de ressources, pics sur 60 s, latence disque, CPU, mémoire et temps d'image."
+  }
+}

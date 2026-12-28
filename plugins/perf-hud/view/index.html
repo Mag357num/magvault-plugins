@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN" data-presentation="floating" data-scheme="dark" data-density="compact">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Performance HUD</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="hud" class="hud">
+  <section id="state-panel" class="state-panel">
+    <p id="note" class="note">正在采集性能数据…</p>
+  </section>
+
+  <section id="content" class="content" hidden>
+    <div id="compact-view" class="compact-view">
+      <div class="compact-summary">
+        <span class="c-metric"><b>CPU</b> <em id="c-cpu">--%</em></span>
+        <span class="c-metric"><b id="c-mem-label">内存</b> <em id="c-mem">--%</em></span>
+        <span class="c-metric"><b>I/O</b> <em id="c-io">--%</em></span>
+      </div>
+      <div id="compact-apps" class="compact-apps"></div>
+    </div>
+
+    <button type="button" class="icon-btn mode-btn" id="density-btn" aria-controls="full-view" aria-expanded="false" aria-label="展开指标" title="展开指标">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="m3.5 3.5 4.5 4 4.5-4m-9 5 4.5 4 4.5-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+
+    <!-- Detailed attribution view -->
+    <div id="full-view" class="full-view" hidden>
+      <div class="card hero-card">
+        <div class="hero-left">
+          <div class="hero-kicker">
+            <span class="pulse-dot" id="cpu-dot" aria-hidden="true"></span>
+            <span>CPU</span>
+            <span class="hero-cores" id="cpu-cores">--</span>
+            <span class="render-badge" id="render-badge" data-mode="sw">SW</span>
+          </div>
+          <div class="hero-row">
+            <span class="hero-value" id="cpu-pct">--%</span>
+            <div class="hero-meta">
+              <span id="mem-line"><span id="mem-label">内存</span> <span id="mem-used">--</span> / <span id="mem-total">--</span></span>
+              <span id="load-line">Load <span id="load-1m">--</span> / <span id="load-5m">--</span></span>
+            </div>
+          </div>
+        </div>
+        <div class="spark-wrap" aria-hidden="true">
+          <svg id="spark" class="spark" viewBox="0 0 112 42" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="spark-grad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="currentColor" stop-opacity="0.30"/>
+                <stop offset="100%" stop-color="currentColor" stop-opacity="0.02"/>
+              </linearGradient>
+            </defs>
+            <line class="spark-mid" x1="0" y1="21" x2="112" y2="21"/>
+            <path id="spark-area" class="spark-area" d=""/>
+            <path id="spark-line" class="spark-line" d=""/>
+            <circle id="spark-dot" class="spark-dot" cx="112" cy="42" r="2.4"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="card section-card" id="resources">
+        <div class="section-head">
+          <span id="resource-label"></span>
+          <span class="section-cols" id="peak-label"></span>
+        </div>
+        <div id="resource-grid" class="resource-grid"></div>
+        <div class="disk-row">
+          <span id="rates"></span>
+          <span><span id="free-label"></span> <b id="disk-free">--</b></span>
+          <span><span id="frame-label"></span> <b id="frame-max">--</b></span>
+          <span class="io-context">
+            <span id="io-recency"></span>
+            <span id="flush"></span>
+          </span>
+        </div>
+      </div>
+
+      <div class="card section-card">
+        <div class="section-head">
+          <span id="label-apps">应用</span>
+          <span class="section-cols" id="label-cols">FPS / Hz · CPU · MEM</span>
+        </div>
+        <div id="apps-list" class="apps-list"></div>
+      </div>
+
+      <div class="card section-card" id="other-card">
+        <div class="section-head">
+          <span id="label-other">后台进程</span>
+          <span class="section-cols" id="other-summary">--</span>
+        </div>
+        <div id="other-list" class="other-list"></div>
+      </div>
+    </div>
+
+    <footer class="hud-foot">
+      <div class="rate-group" id="rate-group" role="group" aria-label="刷新间隔">
+        <button type="button" class="rate-btn" data-ms="500">0.5s</button>
+        <button type="button" class="rate-btn" data-ms="1000">1s</button>
+        <button type="button" class="rate-btn" data-ms="2000">2s</button>
+      </div>
+      <div class="foot-actions">
+        <span class="clock" id="clock">--:--:--</span>
+        <button type="button" class="icon-btn" id="refresh-btn" title="立即刷新" aria-label="立即刷新">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M13 8a5 5 0 1 1-1.35-3.42M13 3.2v2.4h-2.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+    </footer>
+  </section>
+</main>
+<template id="wait-icon">
+  <svg class="wait-icon" viewBox="0 0 16 16" width="12" height="12" role="img" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="8" cy="8" r="6.4"/><path d="M8 4v4l2.5 1.5"/>
+  </svg>
+</template>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+{
+  "zh-CN": {
+    "displayName": "GitFourchette",
+    "description": "开源轻量级 Qt Git 图形客户端（GPLv3），用于可视化查看与追踪项目源码及环境配置改动。"
+  },
+  "zh-TW": {
+    "displayName": "GitFourchette",
+    "description": "開源輕量級 Qt Git 圖形用戶端（GPLv3），用於視覺化檢視與追蹤專案原始碼及環境設定改動。"
+  },
+  "ru": {
+    "displayName": "GitFourchette",
+    "description": "Лёгкий графический Git-клиент на Qt с открытым исходным кодом (GPLv3) для просмотра истории и изменений репозитория."
+  },
+  "ar": {
+    "displayName": "GitFourchette",
+    "description": "عميل Git رسومي خفيف ومفتوح المصدر مبني على Qt ‏(GPLv3) لاستعراض تغييرات الشيفرة والمستودع وتتبعها."
+  },
+  "fa": {
+    "displayName": "GitFourchette",
+    "description": "کلاینت گرافیکی سبک و متن‌باز Git مبتنی بر Qt ‏(GPLv3) برای مشاهده و پیگیری تغییرات کد و مخزن."
+  },
+  "ko": {
+    "displayName": "GitFourchette",
+    "description": "저장소 이력과 소스 변경 사항을 시각적으로 추적하는 오픈소스 경량 Qt Git GUI 클라이언트(GPLv3)입니다."
+  },
+  "es": {
+    "displayName": "GitFourchette",
+    "description": "Cliente gráfico de Git ligero y de código abierto en Qt (GPLv3) para inspeccionar y seguir cambios en repositorios."
+  },
+  "my": {
+    "displayName": "GitFourchette",
+    "description": "ပရောဂျက်ကုဒ်နှင့် ပြောင်းလဲမှုများကို ကြည့်ရှုခြေရာခံနိုင်သော ပေါ့ပါးသည့် အခမဲ့ Qt Git GUI ဆော့ဖ်ဝဲ (GPLv3)။"
+  },
+  "be": {
+    "displayName": "GitFourchette",
+    "description": "Лёгкі графічны Git-кліент на Qt з адкрытым зыходным кодам (GPLv3) для прагляду гісторыі і змен у рэпазіторыі."
+  },
+  "ps": {
+    "displayName": "GitFourchette",
+    "description": "د کوډ او زیرمو د بدلونونو د لیدلو او تعقیب لپاره یو سپک او خلاص‌سرچینه Qt Git ګرافیکي کاریال (GPLv3)."
+  },
+  "prs": {
+    "displayName": "GitFourchette",
+    "description": "کلاینت گرافیکی سبک و متن‌باز Git مبتنی بر Qt ‏(GPLv3) برای بررسی و پیگیری تغییرات کود و مخزن."
+  },
+  "am": {
+    "displayName": "GitFourchette",
+    "description": "የፕሮጀክት ኮድ እና የማከማቻ ለውጦችን በምስል ለመከታተል የሚያገለግል ቀላል ክፍት ምንጭ Qt Git ደንበኛ (GPLv3)።"
+  },
+  "so": {
+    "displayName": "GitFourchette",
+    "description": "Barnaamij fudud oo furan oo Qt Git GUI ah (GPLv3) kaas oo lagu eego lagulana socdo isbeddellada koodhka iyo kaydka."
+  },
+  "ti": {
+    "displayName": "GitFourchette",
+    "description": "ለውጥታት ኮድን ታሪኽ ማህደርን ብምስሊ ንምክትታል ዝሕግዝ ቀሊል ክፉት ምንጪ Qt Git ዓሚል (GPLv3)።"
+  },
+  "fr": {
+    "displayName": "GitFourchette",
+    "description": "Client Git graphique léger et open source en Qt (GPLv3) pour visualiser et suivre les modifications de vos dépôts."
+  }
+}

@@ -1,0 +1,585 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "name": "gitfourchette-app",
+      "version": "0.1.0",
+      "description": "Open-source lightweight Qt Git GUI client (GPLv3) for tracking MagVault environment and source changes.",
+      "permissions": [],
+      "author": {
+        "name": "Mag357num",
+        "official": true
+      },
+      "i18n": {
+        "zh-CN": {
+          "displayName": "GitFourchette",
+          "description": "开源轻量级 Qt Git 图形客户端（GPLv3），用于可视化查看与追踪项目源码及环境配置改动。"
+        },
+        "zh-TW": {
+          "displayName": "GitFourchette",
+          "description": "開源輕量級 Qt Git 圖形用戶端（GPLv3），用於視覺化檢視與追蹤專案原始碼及環境設定改動。"
+        },
+        "ru": {
+          "displayName": "GitFourchette",
+          "description": "Лёгкий графический Git-клиент на Qt с открытым исходным кодом (GPLv3) для просмотра истории и изменений репозитория."
+        },
+        "ar": {
+          "displayName": "GitFourchette",
+          "description": "عميل Git رسومي خفيف ومفتوح المصدر مبني على Qt ‏(GPLv3) لاستعراض تغييرات الشيفرة والمستودع وتتبعها."
+        },
+        "fa": {
+          "displayName": "GitFourchette",
+          "description": "کلاینت گرافیکی سبک و متن‌باز Git مبتنی بر Qt ‏(GPLv3) برای مشاهده و پیگیری تغییرات کد و مخزن."
+        },
+        "ko": {
+          "displayName": "GitFourchette",
+          "description": "저장소 이력과 소스 변경 사항을 시각적으로 추적하는 오픈소스 경량 Qt Git GUI 클라이언트(GPLv3)입니다."
+        },
+        "es": {
+          "displayName": "GitFourchette",
+          "description": "Cliente gráfico de Git ligero y de código abierto en Qt (GPLv3) para inspeccionar y seguir cambios en repositorios."
+        },
+        "my": {
+          "displayName": "GitFourchette",
+          "description": "ပရောဂျက်ကုဒ်နှင့် ပြောင်းလဲမှုများကို ကြည့်ရှုခြေရာခံနိုင်သော ပေါ့ပါးသည့် အခမဲ့ Qt Git GUI ဆော့ဖ်ဝဲ (GPLv3)။"
+        },
+        "be": {
+          "displayName": "GitFourchette",
+          "description": "Лёгкі графічны Git-кліент на Qt з адкрытым зыходным кодам (GPLv3) для прагляду гісторыі і змен у рэпазіторыі."
+        },
+        "ps": {
+          "displayName": "GitFourchette",
+          "description": "د کوډ او زیرمو د بدلونونو د لیدلو او تعقیب لپاره یو سپک او خلاص‌سرچینه Qt Git ګرافیکي کاریال (GPLv3)."
+        },
+        "prs": {
+          "displayName": "GitFourchette",
+          "description": "کلاینت گرافیکی سبک و متن‌باز Git مبتنی بر Qt ‏(GPLv3) برای بررسی و پیگیری تغییرات کود و مخزن."
+        },
+        "am": {
+          "displayName": "GitFourchette",
+          "description": "የፕሮጀክት ኮድ እና የማከማቻ ለውጦችን በምስል ለመከታተል የሚያገለግል ቀላል ክፍት ምንጭ Qt Git ደንበኛ (GPLv3)።"
+        },
+        "so": {
+          "displayName": "GitFourchette",
+          "description": "Barnaamij fudud oo furan oo Qt Git GUI ah (GPLv3) kaas oo lagu eego lagulana socdo isbeddellada koodhka iyo kaydka."
+        },
+        "ti": {
+          "displayName": "GitFourchette",
+          "description": "ለውጥታት ኮድን ታሪኽ ማህደርን ብምስሊ ንምክትታል ዝሕግዝ ቀሊል ክፉት ምንጪ Qt Git ዓሚል (GPLv3)።"
+        },
+        "fr": {
+          "displayName": "GitFourchette",
+          "description": "Client Git graphique léger et open source en Qt (GPLv3) pour visualiser et suivre les modifications de vos dépôts."
+        }
+      },
+      "displayName": "GitFourchette",
+      "categories": [
+        "developer"
+      ],
+      "kind": "guest",
+      "engines": {
+        "cage": ">=0.2.1"
+      },
+      "contributes": {
+        "desktopApps": [
+          {
+            "id": "gitfourchette",
+            "title": "GitFourchette",
+            "icon": "icon.png",
+            "source": {
+              "type": "archive",
+              "resolve": [
+                "resolve.py"
+              ],
+              "hosts": [
+                "github.com",
+                "codeload.github.com"
+              ]
+            },
+            "command": [
+              "run.sh"
+            ],
+            "packages": [
+              "python3",
+              "python3-pyqt6",
+              "python3-pyqt6.qtsvg",
+              "qt6-svg-plugins",
+              "qt6-gtk-platformtheme",
+              "qt6-qpa-plugins",
+              "python3-pygit2",
+              "python3-pygments",
+              "libxcb-cursor0",
+              "git"
+            ]
+          }
+        ]
+      },
+      "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/gitfourchette-app/icon.png",
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/gitfourchette-app-0.1.0.tar.gz",
+      "sha256": "aca3f057aa91da529985a58459fb9f1420e71240c375da9f9541677b4d616c86",
+      "bytes": 18446
+    },
+    {
+      "name": "ip-quality",
+      "version": "3.0.0",
+      "description": "Open the ip.net.coffee exit-IP check page in the isolated browser.",
+      "permissions": [],
+      "author": {
+        "name": "Mag357num",
+        "official": true
+      },
+      "i18n": {
+        "zh-CN": {
+          "displayName": "IP 质量查询",
+          "description": "在内置隔离浏览器中一键打开出口 IP 质量检测页面（ip.net.coffee）。"
+        },
+        "zh-TW": {
+          "displayName": "IP 品質查詢",
+          "description": "在內建隔離瀏覽器中一鍵開啟出口 IP 品質檢測頁面（ip.net.coffee）。"
+        },
+        "ru": {
+          "displayName": "Проверка качества IP",
+          "description": "Быстрый переход к странице проверки качества исходящего IP (ip.net.coffee) во встроенном изолированном браузере."
+        },
+        "ar": {
+          "displayName": "فحص جودة عنوان IP",
+          "description": "افتح صفحة فحص جودة عنوان IP الخارجي (ip.net.coffee) مباشرة في المتصفح المعزول المدمج."
+        },
+        "fa": {
+          "displayName": "بررسی کیفیت IP",
+          "description": "باز کردن سریع صفحه بررسی کیفیت IP خروجی (ip.net.coffee) در مرورگر ایزوله داخلی."
+        },
+        "ko": {
+          "displayName": "IP 품질 확인",
+          "description": "내장 격리 브라우저에서 출구 IP 품질 확인 페이지(ip.net.coffee)를 빠르게 엽니다."
+        },
+        "es": {
+          "displayName": "Verificación de calidad de IP",
+          "description": "Abre rápidamente la página de verificación de IP de salida (ip.net.coffee) en el navegador aislado integrado."
+        },
+        "my": {
+          "displayName": "IP အရည်အသွေး စစ်ဆေးခြင်း",
+          "description": "သီးခြားဘရောက်ဇာအတွင်း ထွက်ပေါက် IP အရည်အသွေး စစ်ဆေးသည့် စာမျက်နှာ (ip.net.coffee) ကို အလွယ်တကူ ဖွင့်ပါ။"
+        },
+        "be": {
+          "displayName": "Праверка якасці IP",
+          "description": "Хуткае адкрыццё старонкі праверкі якасці выходнага IP (ip.net.coffee) ва ўбудаваным ізаляваным браўзеры."
+        },
+        "ps": {
+          "displayName": "د IP کیفیت کتنه",
+          "description": "په دننني جلا براوزر کې د وتنې IP کیفیت کتنې پاڼه (ip.net.coffee) په اسانۍ پرانیزئ."
+        },
+        "prs": {
+          "displayName": "بررسی کیفیت IP",
+          "description": "باز کردن سریع صفحه بررسی کیفیت IP خروجی (ip.net.coffee) در مرورگر ایزوله داخلی."
+        },
+        "am": {
+          "displayName": "የIP ጥራት ፍተሻ",
+          "description": "የመውጫ IP ጥራት ፍተሻ ገጽን (ip.net.coffee) በተገለለው አሳሽ ውስጥ በፍጥነት ይክፈቱ።"
+        },
+        "so": {
+          "displayName": "Hubinta Tayada IP",
+          "description": "Si degdeg ah ugu fur bogga hubinta tayada IP-ga bixitaanka (ip.net.coffee) biraawsarka gooni-goosadka ah."
+        },
+        "ti": {
+          "displayName": "ምርመራ ጽሬት IP",
+          "description": "ገጽ ምርመራ ጽሬት IP (ip.net.coffee) ኣብ ውሽጣዊ ተነጺሉ ዝሰርሕ ዳህሳሲ ብቕልጡፍ ክፈት።"
+        },
+        "fr": {
+          "displayName": "Vérification de qualité IP",
+          "description": "Ouvre rapidement la page de vérification d'IP de sortie (ip.net.coffee) dans le navigateur isolé intégré."
+        }
+      },
+      "displayName": "IP Quality Check",
+      "categories": [
+        "network"
+      ],
+      "kind": "guest",
+      "engines": {
+        "cage": ">=0.2.1"
+      },
+      "contributes": {
+        "views": [
+          {
+            "id": "report",
+            "title": "IP Quality Check",
+            "icon": "icon.svg",
+            "entry": "view/index.html",
+            "presentation": "page",
+            "openUrls": [
+              "https://ip.net.coffee/claude/"
+            ]
+          }
+        ]
+      },
+      "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/ip-quality/icon.svg",
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/ip-quality-3.0.0.tar.gz",
+      "sha256": "d5450b378c0fcd4034bbc9dacf6a649333620aaad41a7963437c02cda2b591fc",
+      "bytes": 4647
+    },
+    {
+      "name": "orca-app",
+      "version": "0.1.0",
+      "description": "Runs the official Orca desktop IDE for parallel coding agents and Git worktrees.",
+      "permissions": [],
+      "author": {
+        "name": "Mag357num",
+        "official": true
+      },
+      "i18n": {
+        "zh-CN": {
+          "displayName": "Orca",
+          "description": "运行官方 Orca 桌面 IDE，在多个 Git 工作树中并行协作运行编程智能体。"
+        },
+        "zh-TW": {
+          "displayName": "Orca",
+          "description": "執行官方 Orca 桌面 IDE，在多個 Git 工作樹中平行協作執行程式設計代理。"
+        },
+        "ru": {
+          "displayName": "Orca",
+          "description": "Запуск официальной настольной IDE Orca для параллельной работы с агентами программирования и Git worktree."
+        },
+        "ar": {
+          "displayName": "Orca",
+          "description": "تشغيل بيئة التطوير المكتبية الرسمية Orca للعمل المتوازي مع وكلاء البرمجة وفروع Git worktree."
+        },
+        "fa": {
+          "displayName": "Orca",
+          "description": "اجرای محیط توسعه دسکتاپ رسمی Orca برای همکاری موازی عامل‌های برنامه‌نویسی و Git worktree."
+        },
+        "ko": {
+          "displayName": "Orca",
+          "description": "여러 Git 워크트리에서 코딩 에이전트를 병렬로 실행하는 공식 Orca 데스크톱 IDE를 실행합니다."
+        },
+        "es": {
+          "displayName": "Orca",
+          "description": "Ejecuta el IDE de escritorio oficial Orca para trabajar en paralelo con agentes de código y árboles de trabajo Git."
+        },
+        "my": {
+          "displayName": "Orca",
+          "description": "Git worktree များစွာတွင် ကုဒ်ရေးသားရေး အေးဂျင့်များကို အပြိုင်အသုံးပြုရန် တရားဝင် Orca ဒက်စ်တော့ IDE ကို ဖွင့်ပါ။"
+        },
+        "be": {
+          "displayName": "Orca",
+          "description": "Запуск афіцыйнай настольнай IDE Orca для паралельнай працы з агентамі праграмавання і Git worktree."
+        },
+        "ps": {
+          "displayName": "Orca",
+          "description": "په څو Git کاري ونو کې د کوډ لیکلو اجنټانو د موازي کارولو لپاره رسمي Orca ډیسټاپ IDE چلوي."
+        },
+        "prs": {
+          "displayName": "Orca",
+          "description": "اجرای محیط توسعه دسکتاپ رسمی Orca برای کار موازی با عامل‌های برنامه‌نویسی و Git worktree."
+        },
+        "am": {
+          "displayName": "Orca",
+          "description": "በበርካታ የGit worktree ውስጥ የኮድ ወኪሎችን በትይዩ ለመጠቀም ኦፊሴላዊውን Orca ዴስክቶፕ IDE ያስኬዳል።"
+        },
+        "so": {
+          "displayName": "Orca",
+          "description": "Wuxuu socodsiiyaa Orca desktop IDE-ga rasmiga ah si wakiillada koodhka loogu adeegsado dhowr Git worktree isku mar."
+        },
+        "ti": {
+          "displayName": "Orca",
+          "description": "ኣብ ብዙሓት Git worktree ወከልቲ ኮድ ብማዕረ ንምጥቃም ወግዓዊ Orca ዴስክቶፕ IDE የካይድ።"
+        },
+        "fr": {
+          "displayName": "Orca",
+          "description": "Exécute l'IDE de bureau officiel Orca pour travailler en parallèle avec des agents de code et des worktrees Git."
+        }
+      },
+      "displayName": "Orca",
+      "categories": [
+        "developer"
+      ],
+      "kind": "guest",
+      "engines": {
+        "cage": ">=0.2.1"
+      },
+      "contributes": {
+        "desktopApps": [
+          {
+            "id": "orca",
+            "title": "Orca",
+            "icon": "icon.png",
+            "source": {
+              "type": "deb",
+              "resolve": [
+                "resolve.py"
+              ],
+              "hosts": [
+                "github.com"
+              ]
+            },
+            "command": [
+              "/opt/Orca/orca-ide"
+            ],
+            "schemes": [
+              "orca"
+            ],
+            "packages": [
+              "libgtk-3-0t64",
+              "libnotify4",
+              "dbus-bin",
+              "libglib2.0-bin",
+              "libnss3",
+              "libxss1",
+              "libxtst6",
+              "xdg-utils",
+              "libatspi2.0-0t64",
+              "libuuid1",
+              "libsecret-1-0",
+              "libasound2t64",
+              "libgbm1",
+              "python3",
+              "python3-gi",
+              "gir1.2-atspi-2.0",
+              "at-spi2-core",
+              "xdotool",
+              "xclip",
+              "xvfb",
+              "git"
+            ]
+          }
+        ]
+      },
+      "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/orca-app/icon.png",
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/orca-app-0.1.0.tar.gz",
+      "sha256": "9dfd853d032486ac3cd9851887da9cb320aa59c3a77b2b031384c78c6433fa87",
+      "bytes": 34639
+    },
+    {
+      "name": "perf-hud",
+      "version": "0.2.3",
+      "description": "Live resource stalls, 60-second peaks, disk latency, per-app CPU, memory and frame timing.",
+      "permissions": [],
+      "author": {
+        "name": "Mag357num",
+        "official": true
+      },
+      "i18n": {
+        "zh-CN": {
+          "displayName": "性能浮窗",
+          "description": "实时查看资源阻塞、最近 60 秒峰值、磁盘延迟，以及各应用的 CPU、内存、帧率与帧间隔。"
+        },
+        "zh-TW": {
+          "displayName": "效能浮窗",
+          "description": "即時查看資源阻塞、最近 60 秒峰值、磁碟延遲，以及各應用程式的 CPU、記憶體、幀率與幀間隔。"
+        },
+        "ru": {
+          "displayName": "Монитор производительности",
+          "description": "Плавающая панель с задержками ресурсов, пиками за 60 секунд, задержкой диска, CPU, памятью и временем кадра приложений."
+        },
+        "ar": {
+          "displayName": "لوحة الأداء العائمة",
+          "description": "عرض مباشر لاختناقات الموارد وذروة 60 ثانية وزمن استجابة القرص واستهلاك المعالج والذاكرة ومعدل الإطارات لكل تطبيق."
+        },
+        "fa": {
+          "displayName": "پنجره شناور عملکرد",
+          "description": "نمایش زنده تاخیر منابع، اوج ۶۰ ثانیه‌ای، تاخیر دیسک و میزان CPU، حافظه و زمان فریم هر برنامه."
+        },
+        "ko": {
+          "displayName": "성능 오버레이",
+          "description": "실시간 리소스 지연, 최근 60초 최고치, 디스크 지연 및 앱별 CPU·메모리·프레임 타이밍을 표시합니다."
+        },
+        "es": {
+          "displayName": "Monitor de rendimiento",
+          "description": "Panel flotante con bloqueos de recursos en vivo, picos de 60 s, latencia de disco, CPU, memoria y tiempos de fotograma."
+        },
+        "my": {
+          "displayName": "စွမ်းဆောင်ရည် ပြကွက်",
+          "description": "အရင်းအမြစ်နှောင့်နှေးမှု၊ ၆၀ စက္ကန့်အမြင့်ဆုံးတန်ဖိုး၊ ဒစ်ခ်နှောင့်နှေးမှုနှင့် အက်ပ်အလိုက် CPU၊ မမ်မိုရီနှင့် ဖရိမ်အချိန်များကို တိုက်ရိုက်ကြည့်ရှုပါ။"
+        },
+        "be": {
+          "displayName": "Манітор прадукцыйнасці",
+          "description": "Плавальная панэль з затрымкамі рэсурсаў, пікамі за 60 секунд, затрымкай дыска, CPU, памяццю і часам кадра праграм."
+        },
+        "ps": {
+          "displayName": "د فعالیت څارونکی",
+          "description": "د سرچینو ځنډ، د ۶۰ ثانیو لوړې کچې، د ډیسک ځنډ، او د هر پروګرام CPU، حافظه او د چوکاټ وخت په ژوندۍ بڼه ښيي."
+        },
+        "prs": {
+          "displayName": "پنجره شناور عملکرد",
+          "description": "نمایش زنده توقف منابع، اوج ۶۰ ثانیه‌ای، تاخیر دیسک و CPU، حافظه و زمان فریم هر برنامه."
+        },
+        "am": {
+          "displayName": "የአፈጻጸም መከታተያ",
+          "description": "የሀብት መዘግየት፣ የ60 ሰከንድ ከፍተኛ መጠን፣ የዲስክ መዘግየት እና የእያንዳንዱ መተግበሪያ CPU፣ ማህደረ ትውስታ እና የፍሬም ጊዜን በቀጥታ ያሳያል።"
+        },
+        "so": {
+          "displayName": "Shaashadda Waxqabadka",
+          "description": "Waxay si toos ah u muujisaa dib-u-dhaca kheyraadka, heerkii ugu sarreeyay 60-kii ilbiriqsi, dib-u-dhaca diskiga, CPU, xusuusta iyo waqtiga fremka."
+        },
+        "ti": {
+          "displayName": "መከታተሊ ኣፈጻጽማ",
+          "description": "ቀጥታዊ ምድንጓይ ጸጋታት፣ ናይ 60 ካልኢት ዝለዓለ መጠን፣ ምድንጓይ ዲስክን ናይ ነፍሲ ወከፍ መተግበሪ CPU፣ መዘከርታን ግዜ ፍሬምን የርኢ።"
+        },
+        "fr": {
+          "displayName": "Moniteur de performances",
+          "description": "Superposition affichant en direct les blocages de ressources, pics sur 60 s, latence disque, CPU, mémoire et temps d'image."
+        }
+      },
+      "displayName": "Performance HUD",
+      "categories": [
+        "system"
+      ],
+      "kind": "guest",
+      "engines": {
+        "cage": ">=0.2.1"
+      },
+      "contributes": {
+        "mcpServers": [
+          {
+            "id": "telemetry",
+            "command": [
+              "python3",
+              "server.py"
+            ]
+          }
+        ],
+        "views": [
+          {
+            "id": "hud",
+            "title": "Performance HUD",
+            "icon": "icon.svg",
+            "entry": "view/index.html",
+            "server": "telemetry",
+            "presentation": "floating",
+            "width": 390,
+            "height": 100
+          }
+        ]
+      },
+      "runtime": "python3",
+      "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/perf-hud/icon.svg",
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/perf-hud-0.2.3.tar.gz",
+      "sha256": "63ca3869ee3d21575632fc546c9a0032eea73becd687ba97f341fce5bbf7fc3b",
+      "bytes": 31130
+    },
+    {
+      "name": "t3code-app",
+      "version": "0.1.0",
+      "description": "Runs the official T3 Code desktop app with native login callback and latest release updates.",
+      "permissions": [],
+      "author": {
+        "name": "Mag357num",
+        "official": true
+      },
+      "i18n": {
+        "zh-CN": {
+          "displayName": "T3 Code",
+          "description": "运行官方 T3 Code 桌面应用，支持原生登录回调与一键更新至最新发行版。"
+        },
+        "zh-TW": {
+          "displayName": "T3 Code",
+          "description": "執行官方 T3 Code 桌面應用程式，支援原生登入回呼與一鍵更新至最新發行版。"
+        },
+        "ru": {
+          "displayName": "T3 Code",
+          "description": "Запуск официального настольного приложения T3 Code с поддержкой обратного вызова входа и обновления до последних релизов."
+        },
+        "ar": {
+          "displayName": "T3 Code",
+          "description": "تشغيل تطبيق سطح المكتب الرسمي T3 Code مع دعم رد اتصال تسجيل الدخول والتحديث إلى أحدث الإصدارات."
+        },
+        "fa": {
+          "displayName": "T3 Code",
+          "description": "اجرای برنامه دسکتاپ رسمی T3 Code با پشتیبانی از بازگشت ورود بومی و به‌روزرسانی به آخرین نسخه."
+        },
+        "ko": {
+          "displayName": "T3 Code",
+          "description": "네이티브 로그인 콜백과 최신 릴리스 업데이트를 지원하는 공식 T3 Code 데스크톱 앱을 실행합니다."
+        },
+        "es": {
+          "displayName": "T3 Code",
+          "description": "Ejecuta la aplicación de escritorio oficial T3 Code con retorno de inicio de sesión nativo y actualizaciones a la última versión."
+        },
+        "my": {
+          "displayName": "T3 Code",
+          "description": "မူရင်းလော့ဂ်အင် ချိတ်ဆက်မှုနှင့် နောက်ဆုံးဗားရှင်း အပ်ဒိတ်များ ပါဝင်သော တရားဝင် T3 Code ဒက်စ်တော့အက်ပ်ကို ဖွင့်ပါ။"
+        },
+        "be": {
+          "displayName": "T3 Code",
+          "description": "Запуск афіцыйнай настольнай праграмы T3 Code з падтрымкай вяртання ўваходу і абнаўлення да апошніх выпускаў."
+        },
+        "ps": {
+          "displayName": "T3 Code",
+          "description": "د اصلي ننوتلو بیرته راګرځولو او وروستۍ نسخې تازه کولو ملاتړ سره رسمي T3 Code ډیسټاپ کاریال چلوي."
+        },
+        "prs": {
+          "displayName": "T3 Code",
+          "description": "اجرای برنامه دسکتاپ رسمی T3 Code با پشتیبانی از بازگشت ورود بومی و به‌روزرسانی به آخرین نسخه."
+        },
+        "am": {
+          "displayName": "T3 Code",
+          "description": "ተወላጅ የመግቢያ መመለሻ እና የቅርብ ጊዜ ስሪት ዝማኔን የሚደግፍ ኦፊሴላዊውን T3 Code ዴስክቶፕ መተግበሪያ ያስኬዳል።"
+        },
+        "so": {
+          "displayName": "T3 Code",
+          "description": "Wuxuu socodsiiyaa barnaamijka rasmiga ah ee T3 Code oo leh soo-celinta gelitaanka iyo cusboonaysiinta nooca u dambeeyay."
+        },
+        "ti": {
+          "displayName": "T3 Code",
+          "description": "ምላሽ ምእታውን ምሕዳስ ናብ ዝሓደሸ ሕታምን ዝድግፍ ወግዓዊ T3 Code ዴስክቶፕ መተግበሪ የካይድ።"
+        },
+        "fr": {
+          "displayName": "T3 Code",
+          "description": "Exécute l'application de bureau officielle T3 Code avec rappel de connexion natif et mise à jour vers la dernière version."
+        }
+      },
+      "displayName": "T3 Code",
+      "categories": [
+        "developer"
+      ],
+      "kind": "guest",
+      "engines": {
+        "cage": ">=0.2.1"
+      },
+      "contributes": {
+        "desktopApps": [
+          {
+            "id": "t3code",
+            "title": "T3 Code",
+            "icon": "icon.png",
+            "source": {
+              "type": "deb",
+              "resolve": [
+                "resolve.py"
+              ],
+              "hosts": [
+                "github.com"
+              ]
+            },
+            "command": [
+              "/usr/bin/t3code"
+            ],
+            "schemes": [
+              "t3code",
+              "t3code-dev"
+            ],
+            "packages": [
+              "libnss3",
+              "libgtk-3-0t64",
+              "libgbm1",
+              "libasound2t64",
+              "libatk-bridge2.0-0t64",
+              "libcups2t64",
+              "libxss1",
+              "libxtst6",
+              "libsecret-1-0",
+              "libnotify4",
+              "libxshmfence1",
+              "libdrm2",
+              "libxkbfile1",
+              "git"
+            ]
+          }
+        ]
+      },
+      "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/t3code-app/icon.png",
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/t3code-app-0.1.0.tar.gz",
+      "sha256": "5f3d690bb02ae7d654073b12bde1a9e78892cd82595aa9ffcf5c94c4b666c1fe",
+      "bytes": 11844
+    }
+  ]
+}

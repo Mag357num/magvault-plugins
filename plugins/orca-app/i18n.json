@@ -1,0 +1,62 @@
+{
+  "zh-CN": {
+    "displayName": "Orca",
+    "description": "运行官方 Orca 桌面 IDE，在多个 Git 工作树中并行协作运行编程智能体。"
+  },
+  "zh-TW": {
+    "displayName": "Orca",
+    "description": "執行官方 Orca 桌面 IDE，在多個 Git 工作樹中平行協作執行程式設計代理。"
+  },
+  "ru": {
+    "displayName": "Orca",
+    "description": "Запуск официальной настольной IDE Orca для параллельной работы с агентами программирования и Git worktree."
+  },
+  "ar": {
+    "displayName": "Orca",
+    "description": "تشغيل بيئة التطوير المكتبية الرسمية Orca للعمل المتوازي مع وكلاء البرمجة وفروع Git worktree."
+  },
+  "fa": {
+    "displayName": "Orca",
+    "description": "اجرای محیط توسعه دسکتاپ رسمی Orca برای همکاری موازی عامل‌های برنامه‌نویسی و Git worktree."
+  },
+  "ko": {
+    "displayName": "Orca",
+    "description": "여러 Git 워크트리에서 코딩 에이전트를 병렬로 실행하는 공식 Orca 데스크톱 IDE를 실행합니다."
+  },
+  "es": {
+    "displayName": "Orca",
+    "description": "Ejecuta el IDE de escritorio oficial Orca para trabajar en paralelo con agentes de código y árboles de trabajo Git."
+  },
+  "my": {
+    "displayName": "Orca",
+    "description": "Git worktree များစွာတွင် ကုဒ်ရေးသားရေး အေးဂျင့်များကို အပြိုင်အသုံးပြုရန် တရားဝင် Orca ဒက်စ်တော့ IDE ကို ဖွင့်ပါ။"
+  },
+  "be": {
+    "displayName": "Orca",
+    "description": "Запуск афіцыйнай настольнай IDE Orca для паралельнай працы з агентамі праграмавання і Git worktree."
+  },
+  "ps": {
+    "displayName": "Orca",
+    "description": "په څو Git کاري ونو کې د کوډ لیکلو اجنټانو د موازي کارولو لپاره رسمي Orca ډیسټاپ IDE چلوي."
+  },
+  "prs": {
+    "displayName": "Orca",
+    "description": "اجرای محیط توسعه دسکتاپ رسمی Orca برای کار موازی با عامل‌های برنامه‌نویسی و Git worktree."
+  },
+  "am": {
+    "displayName": "Orca",
+    "description": "በበርካታ የGit worktree ውስጥ የኮድ ወኪሎችን በትይዩ ለመጠቀም ኦፊሴላዊውን Orca ዴስክቶፕ IDE ያስኬዳል።"
+  },
+  "so": {
+    "displayName": "Orca",
+    "description": "Wuxuu socodsiiyaa Orca desktop IDE-ga rasmiga ah si wakiillada koodhka loogu adeegsado dhowr Git worktree isku mar."
+  },
+  "ti": {
+    "displayName": "Orca",
+    "description": "ኣብ ብዙሓት Git worktree ወከልቲ ኮድ ብማዕረ ንምጥቃም ወግዓዊ Orca ዴስክቶፕ IDE የካይድ።"
+  },
+  "fr": {
+    "displayName": "Orca",
+    "description": "Exécute l'IDE de bureau officiel Orca pour travailler en parallèle avec des agents de code et des worktrees Git."
+  }
+}

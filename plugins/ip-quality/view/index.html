@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IP 质量查询</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main>
+    <svg aria-hidden="true" width="48" height="48" viewBox="0 0 48 48" fill="none">
+      <rect width="48" height="48" rx="12" fill="#12232c"/>
+      <g stroke="#47d2df" stroke-width="2.4">
+        <circle cx="24" cy="24" r="15"/>
+        <ellipse cx="24" cy="24" rx="7" ry="15"/>
+        <path d="M9 24h30M12 15q12 6 24 0M12 33q12-6 24 0"/>
+      </g>
+      <circle cx="35" cy="35" r="10" fill="#1e883f" stroke="#12232c" stroke-width="2"/>
+      <path d="m31 35 3 3 5-6" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <h1>IP 质量查询</h1>
+    <p id="subtitle">通过当前出口代理在内置隔离浏览器中打开 ip.net.coffee 检测页面。</p>
+    <button type="button" disabled>打开 IP 质量检测页</button>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>

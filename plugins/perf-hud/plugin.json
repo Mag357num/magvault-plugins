@@ -1,0 +1,31 @@
+{
+  "name": "perf-hud",
+  "displayName": "Performance HUD",
+  "version": "0.2.3",
+  "description": "Live resource stalls, 60-second peaks, disk latency, per-app CPU, memory and frame timing.",
+  "icon": "icon.svg",
+  "engines": { "cage": ">=0.2.1" },
+  "kind": "guest",
+  "permissions": [],
+  "categories": ["system"],
+  "contributes": {
+    "mcpServers": [
+      {
+        "id": "telemetry",
+        "command": ["python3", "server.py"]
+      }
+    ],
+    "views": [
+      {
+        "id": "hud",
+        "title": "Performance HUD",
+        "icon": "icon.svg",
+        "entry": "view/index.html",
+        "server": "telemetry",
+        "presentation": "floating",
+        "width": 390,
+        "height": 100
+      }
+    ]
+  }
+}

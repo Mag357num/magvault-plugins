@@ -1,0 +1,62 @@
+{
+  "zh-CN": {
+    "displayName": "IP 质量查询",
+    "description": "在内置隔离浏览器中一键打开出口 IP 质量检测页面（ip.net.coffee）。"
+  },
+  "zh-TW": {
+    "displayName": "IP 品質查詢",
+    "description": "在內建隔離瀏覽器中一鍵開啟出口 IP 品質檢測頁面（ip.net.coffee）。"
+  },
+  "ru": {
+    "displayName": "Проверка качества IP",
+    "description": "Быстрый переход к странице проверки качества исходящего IP (ip.net.coffee) во встроенном изолированном браузере."
+  },
+  "ar": {
+    "displayName": "فحص جودة عنوان IP",
+    "description": "افتح صفحة فحص جودة عنوان IP الخارجي (ip.net.coffee) مباشرة في المتصفح المعزول المدمج."
+  },
+  "fa": {
+    "displayName": "بررسی کیفیت IP",
+    "description": "باز کردن سریع صفحه بررسی کیفیت IP خروجی (ip.net.coffee) در مرورگر ایزوله داخلی."
+  },
+  "ko": {
+    "displayName": "IP 품질 확인",
+    "description": "내장 격리 브라우저에서 출구 IP 품질 확인 페이지(ip.net.coffee)를 빠르게 엽니다."
+  },
+  "es": {
+    "displayName": "Verificación de calidad de IP",
+    "description": "Abre rápidamente la página de verificación de IP de salida (ip.net.coffee) en el navegador aislado integrado."
+  },
+  "my": {
+    "displayName": "IP အရည်အသွေး စစ်ဆေးခြင်း",
+    "description": "သီးခြားဘရောက်ဇာအတွင်း ထွက်ပေါက် IP အရည်အသွေး စစ်ဆေးသည့် စာမျက်နှာ (ip.net.coffee) ကို အလွယ်တကူ ဖွင့်ပါ။"
+  },
+  "be": {
+    "displayName": "Праверка якасці IP",
+    "description": "Хуткае адкрыццё старонкі праверкі якасці выходнага IP (ip.net.coffee) ва ўбудаваным ізаляваным браўзеры."
+  },
+  "ps": {
+    "displayName": "د IP کیفیت کتنه",
+    "description": "په دننني جلا براوزر کې د وتنې IP کیفیت کتنې پاڼه (ip.net.coffee) په اسانۍ پرانیزئ."
+  },
+  "prs": {
+    "displayName": "بررسی کیفیت IP",
+    "description": "باز کردن سریع صفحه بررسی کیفیت IP خروجی (ip.net.coffee) در مرورگر ایزوله داخلی."
+  },
+  "am": {
+    "displayName": "የIP ጥራት ፍተሻ",
+    "description": "የመውጫ IP ጥራት ፍተሻ ገጽን (ip.net.coffee) በተገለለው አሳሽ ውስጥ በፍጥነት ይክፈቱ።"
+  },
+  "so": {
+    "displayName": "Hubinta Tayada IP",
+    "description": "Si degdeg ah ugu fur bogga hubinta tayada IP-ga bixitaanka (ip.net.coffee) biraawsarka gooni-goosadka ah."
+  },
+  "ti": {
+    "displayName": "ምርመራ ጽሬት IP",
+    "description": "ገጽ ምርመራ ጽሬት IP (ip.net.coffee) ኣብ ውሽጣዊ ተነጺሉ ዝሰርሕ ዳህሳሲ ብቕልጡፍ ክፈት።"
+  },
+  "fr": {
+    "displayName": "Vérification de qualité IP",
+    "description": "Ouvre rapidement la page de vérification d'IP de sortie (ip.net.coffee) dans le navigateur isolé intégré."
+  }
+}

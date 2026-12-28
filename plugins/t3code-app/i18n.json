@@ -1,0 +1,62 @@
+{
+  "zh-CN": {
+    "displayName": "T3 Code",
+    "description": "运行官方 T3 Code 桌面应用，支持原生登录回调与一键更新至最新发行版。"
+  },
+  "zh-TW": {
+    "displayName": "T3 Code",
+    "description": "執行官方 T3 Code 桌面應用程式，支援原生登入回呼與一鍵更新至最新發行版。"
+  },
+  "ru": {
+    "displayName": "T3 Code",
+    "description": "Запуск официального настольного приложения T3 Code с поддержкой обратного вызова входа и обновления до последних релизов."
+  },
+  "ar": {
+    "displayName": "T3 Code",
+    "description": "تشغيل تطبيق سطح المكتب الرسمي T3 Code مع دعم رد اتصال تسجيل الدخول والتحديث إلى أحدث الإصدارات."
+  },
+  "fa": {
+    "displayName": "T3 Code",
+    "description": "اجرای برنامه دسکتاپ رسمی T3 Code با پشتیبانی از بازگشت ورود بومی و به‌روزرسانی به آخرین نسخه."
+  },
+  "ko": {
+    "displayName": "T3 Code",
+    "description": "네이티브 로그인 콜백과 최신 릴리스 업데이트를 지원하는 공식 T3 Code 데스크톱 앱을 실행합니다."
+  },
+  "es": {
+    "displayName": "T3 Code",
+    "description": "Ejecuta la aplicación de escritorio oficial T3 Code con retorno de inicio de sesión nativo y actualizaciones a la última versión."
+  },
+  "my": {
+    "displayName": "T3 Code",
+    "description": "မူရင်းလော့ဂ်အင် ချိတ်ဆက်မှုနှင့် နောက်ဆုံးဗားရှင်း အပ်ဒိတ်များ ပါဝင်သော တရားဝင် T3 Code ဒက်စ်တော့အက်ပ်ကို ဖွင့်ပါ။"
+  },
+  "be": {
+    "displayName": "T3 Code",
+    "description": "Запуск афіцыйнай настольнай праграмы T3 Code з падтрымкай вяртання ўваходу і абнаўлення да апошніх выпускаў."
+  },
+  "ps": {
+    "displayName": "T3 Code",
+    "description": "د اصلي ننوتلو بیرته راګرځولو او وروستۍ نسخې تازه کولو ملاتړ سره رسمي T3 Code ډیسټاپ کاریال چلوي."
+  },
+  "prs": {
+    "displayName": "T3 Code",
+    "description": "اجرای برنامه دسکتاپ رسمی T3 Code با پشتیبانی از بازگشت ورود بومی و به‌روزرسانی به آخرین نسخه."
+  },
+  "am": {
+    "displayName": "T3 Code",
+    "description": "ተወላጅ የመግቢያ መመለሻ እና የቅርብ ጊዜ ስሪት ዝማኔን የሚደግፍ ኦፊሴላዊውን T3 Code ዴስክቶፕ መተግበሪያ ያስኬዳል።"
+  },
+  "so": {
+    "displayName": "T3 Code",
+    "description": "Wuxuu socodsiiyaa barnaamijka rasmiga ah ee T3 Code oo leh soo-celinta gelitaanka iyo cusboonaysiinta nooca u dambeeyay."
+  },
+  "ti": {
+    "displayName": "T3 Code",
+    "description": "ምላሽ ምእታውን ምሕዳስ ናብ ዝሓደሸ ሕታምን ዝድግፍ ወግዓዊ T3 Code ዴስክቶፕ መተግበሪ የካይድ።"
+  },
+  "fr": {
+    "displayName": "T3 Code",
+    "description": "Exécute l'application de bureau officielle T3 Code avec rappel de connexion natif et mise à jour vers la dernière version."
+  }
+}
