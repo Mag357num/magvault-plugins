@@ -1,0 +1,254 @@
+"""Offline protocol tests. Set CODEX_RESET_LIVE=1 for a read-only CLI smoke test."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+import server
+
+HERE = Path(__file__).resolve().parent
+NOW = 1800000000
+MARKER = "private@example.invalid"
+MAIN = {
+    "limitId": "codex", "planType": "plus", "limitName": MARKER,
+    "primary": {"usedPercent": 28, "windowDurationMins": 300, "resetsAt": NOW + 30},
+    "secondary": {"usedPercent": 100, "windowDurationMins": 10080, "resetsAt": NOW - 30},
+    "credits": {"balance": "25.50", "unlimited": False, "hasCredits": True},
+}
+SUMMARY = {
+    "availableCount": 3,
+    "credits": [{"id": MARKER, "title": MARKER, "description": MARKER,
+                 "grantedAt": NOW - 50, "expiresAt": NOW + 400,
+                 "status": "available", "resetType": "codexRateLimits"}],
+}
+PAYLOAD = {
+    "rateLimits": MAIN, "accountId": MARKER, "rateLimitResetCredits": SUMMARY,
+    "rateLimitsByLimitId": {"codex": MAIN, "spark": {"primary": {"usedPercent": 5}}},
+    "rateLimitUpsell": {"message": MARKER}, "future": MARKER,
+}
+FORECAST = {"schemaVersion": 1, "publishedAt": NOW - 1, "predictedAt": NOW + 30, "expiresAt": NOW + 500}
+
+# A real pair of pipes catches ordering, missing flushes and partial-frame hangs.
+FAKE_CLI = r'''
+import json, os, sys, time
+def read():
+    return json.loads(sys.stdin.readline())
+def send(**frame):
+    print(json.dumps(frame), flush=True)
+assert sys.argv[1:] == ["app-server"]
+init = read()
+assert init["method"] == "initialize"
+assert init["params"]["clientInfo"]["name"] == "codex-reset"
+assert init["params"]["clientInfo"]["version"]
+send(method="account/updated", params={"email": "private@example.invalid"})
+send(id=99, result={})
+send(id=init["id"], result={"userAgent":"test"})
+assert read() == {"method": "initialized"}
+req = read()
+assert req["method"] == "account/rateLimits/read" and req["params"] == {}
+mode = os.environ["MODE"]
+if mode == "timeout":
+    print("{", end="", flush=True)
+    time.sleep(30)
+elif mode == "bad":
+    print("private@example.invalid", flush=True)
+elif mode == "eof":
+    sys.exit(1)
+elif mode in ("auth", "rpc"):
+    msg = "Not logged in" if mode == "auth" else "Service unavailable"
+    send(id=req["id"], error={"code":-32000,"message":msg+" private@example.invalid"})
+else:
+    send(id=req["id"], result=json.loads(os.environ["PAYLOAD"]))
+sys.stdin.read()
+'''
+
+
+class StdioTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(dir=HERE)
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        cli = self.root / "codex"
+        cli.write_text("#!" + sys.executable + "\n" + FAKE_CLI)
+        cli.chmod(0o700)
+        env = patch.dict(os.environ, HOME=str(self.root), PATH=str(self.root),
+                         MODE="ok", PAYLOAD=json.dumps(PAYLOAD))
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_handshake_and_cleanup(self):
+        real = subprocess.Popen
+        launched = []
+
+        def spawn(*args, **kwargs):
+            launched.append(real(*args, **kwargs))
+            return launched[-1]
+
+        with patch.object(server.subprocess, "Popen", spawn):
+            self.assertEqual(server.read_usage(), PAYLOAD)
+            os.environ["MODE"] = "timeout"
+            start = time.monotonic()
+            with self.assertRaisesRegex(server.UsageError, "timeout"):
+                server.read_usage(timeout=0.18)
+            self.assertLess(time.monotonic() - start, 2)
+        for proc in launched:
+            self.assertIsNotNone(proc.returncode)
+            self.assertTrue(proc.stdin.closed and proc.stdout.closed)
+            with self.assertRaises(ChildProcessError):
+                os.waitpid(proc.pid, os.WNOHANG)
+
+    def test_forecast_survives_timeout(self):
+        path = self.root / ".cache/magvault/codex-reset-forecast.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(FORECAST))
+        path.chmod(0o600)
+        with patch.object(server, "read_usage", side_effect=server.UsageError("timeout")), \
+                patch.object(server.time, "time", return_value=NOW):
+            reply = server.answer({"method": "tools/call", "params": {"name": "codex_rate_limits"}})
+        self.assertTrue(reply["isError"])
+        self.assertEqual(reply["structuredContent"]["error"], "timeout")
+        self.assertEqual(reply["structuredContent"]["forecast"]["predictedAt"], NOW + 30)
+
+    def test_safe_errors(self):
+        for mode, expected in [("bad", "invalid"), ("eof", "unavailable"),
+                               ("auth", "auth"), ("rpc", "unavailable")]:
+            with self.subTest(mode=mode):
+                os.environ["MODE"] = mode
+                report = server.collect()
+                self.assertEqual(report["error"], expected)
+                self.assertNotIn(MARKER, json.dumps(report))
+        (self.root / "codex").unlink()
+        self.assertEqual(server.collect()["error"], "missing")
+
+    def test_mcp_framing(self):
+        def frame(i, method, **params):
+            return json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params})
+
+        name = "codex_rate_limits"
+        lines = [
+            "{", frame(1, "initialize", protocolVersion="2025-06-18"),
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+            frame(2, "tools/list"), frame(3, "tools/call", name=name, arguments={}),
+            frame(4, "tools/call", name=name, arguments={"path": MARKER}),
+            frame(5, "ping"), frame(6, "unknown"),
+        ]
+        proc = subprocess.run([sys.executable, "-B", str(HERE / "server.py")],
+                              input="\n".join(lines) + "\n", text=True, capture_output=True,
+                              check=True, timeout=3)
+        self.assertEqual(proc.stderr, "")
+        self.assertNotIn(MARKER, proc.stdout)
+        out = [json.loads(line) for line in proc.stdout.splitlines()]
+        self.assertEqual([item["id"] for item in out], [None, 1, 2, 3, 4, 5, 6])
+        self.assertTrue(all(item["jsonrpc"] == "2.0" for item in out))
+        self.assertEqual(out[0]["error"]["code"], -32700)
+        self.assertEqual(out[1]["result"]["protocolVersion"], "2025-06-18")
+        self.assertEqual(out[2]["result"]["tools"][0]["name"], name)
+        tool = out[3]["result"]
+        self.assertFalse(tool["isError"])
+        self.assertEqual(tool["structuredContent"], json.loads(tool["content"][0]["text"]))
+        self.assertEqual(tool["structuredContent"]["resetCredits"]["availableCount"], 3)
+        self.assertTrue(out[4]["result"]["isError"])
+        self.assertEqual(out[5]["result"], {})
+        self.assertEqual(out[6]["error"]["code"], -32601)
+
+    def test_forecast(self):
+        path = self.root / ".cache/magvault/codex-reset-forecast.json"
+        self.assertIsNone(server.read_forecast(NOW))
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(FORECAST))
+        path.chmod(0o600)
+        self.assertEqual(server.read_forecast(NOW), {k: v for k, v in FORECAST.items() if k != "schemaVersion"})
+        for changes in ({"schemaVersion": True}, {"verified": True}, {"body": MARKER},
+                        {"predictedAt": NOW}, {"publishedAt": NOW + 1},
+                        {"expiresAt": NOW + 90000}, {"expiresAt": None}, {"predictedAt": MARKER}):
+            path.write_text(json.dumps({**FORECAST, **changes}))
+            self.assertIsNone(server.read_forecast(NOW))
+        for raw in (b"{", b"\xff", b" " * 4097 + json.dumps(FORECAST).encode()):
+            path.write_bytes(raw)
+            self.assertIsNone(server.read_forecast(NOW))
+        path.write_text(json.dumps(FORECAST))
+        path.chmod(0o666)
+        self.assertIsNone(server.read_forecast(NOW))
+        path.chmod(0o600)
+        target = path.rename(self.root / "other")
+        path.symlink_to(target)
+        self.assertIsNone(server.read_forecast(NOW))
+        path.unlink()
+        os.mkfifo(path)
+        self.assertIsNone(server.read_forecast(NOW))
+
+
+class NormalizationTests(unittest.TestCase):
+    def test_full_snapshot(self):
+        report = server.normalize(PAYLOAD, NOW)
+        self.assertNotIn(MARKER, json.dumps(report))
+        main = report["rateLimits"]
+        self.assertEqual(main["planType"], "plus")
+        self.assertEqual(main["credits"], MAIN["credits"])
+        self.assertEqual(main["primary"], {
+            **MAIN["primary"], "remainingPercent": 72, "secondsUntilReset": 30,
+            "resetsAtIso": "2027-01-15T08:00:30+00:00",
+        })
+        self.assertEqual(main["secondary"]["secondsUntilReset"], 0)
+        self.assertEqual(main["secondary"]["remainingPercent"], 0)
+        self.assertEqual(report["rateLimitsByLimitId"]["spark"]["primary"]["remainingPercent"], 95)
+        summary = report["resetCredits"]
+        self.assertEqual(summary["availableCount"], 3)
+        self.assertIsNone(summary["totalCount"])
+        self.assertEqual(summary["credits"], [{"grantedAt": NOW - 50, "expiresAt": NOW + 400,
+                                              "status": "available", "resetType": "codexRateLimits"}])
+
+    def test_optional_counts_and_missing_detail(self):
+        for rows in (None, []):
+            summary = {"availableCount": 0, "totalCount": 4, "consumedCount": 3,
+                       "expiredCount": 1, "credits": rows}
+            report = server.normalize({"rateLimits": {}, "resetCredits": summary}, NOW)
+            self.assertEqual(report["resetCredits"], summary)
+            self.assertIsNone(report["rateLimits"]["secondary"])
+
+    def test_malformed_and_private_fields(self):
+        with self.assertRaises(server.UsageError):
+            server.normalize({"rateLimits": []}, NOW)
+        report = server.normalize({
+            "rateLimits": {"planType": MARKER, "limitId": MARKER,
+                           "primary": {"usedPercent": True}, "secondary": {"usedPercent": 101, "resetsAt": 10**20},
+                           "credits": {"balance": MARKER, "unlimited": True}},
+            "rateLimitsByLimitId": {MARKER: {}, "sk-test": {}, "x": []},
+            "rateLimitResetCredits": {"availableCount": -1, "credits": [None, {"status": MARKER}]}
+        }, NOW)
+        self.assertNotIn(MARKER, json.dumps(report))
+        self.assertNotIn("sk-test", json.dumps(report))
+        self.assertIsNone(report["rateLimits"]["primary"])
+        self.assertIsNone(report["rateLimits"]["secondary"]["resetsAt"])
+        self.assertEqual(report["rateLimits"]["secondary"]["remainingPercent"], 0)
+        self.assertTrue(report["rateLimits"]["credits"]["unlimited"])
+        self.assertEqual(server.epoch("2027-01-15T08:00:30Z"), NOW + 30)
+        self.assertIsNone(server.epoch("2027-01-15T08:00:30"))
+
+
+@unittest.skipUnless(os.environ.get("CODEX_RESET_LIVE") == "1" and shutil.which("codex"),
+                     "opt in with CODEX_RESET_LIVE=1 and install Codex CLI")
+class LiveTests(unittest.TestCase):
+    def test_account_shape(self):
+        report = server.collect()
+        if report.get("error") == "auth":
+            self.skipTest("Codex sign-in required")
+        self.assertIsNone(report.get("error"))
+        self.assertTrue(isinstance(report.get("rateLimits"), dict))
+        self.assertTrue(isinstance(report.get("rateLimitsByLimitId"), dict))
+        for key in ("primary", "secondary"):
+            value = report["rateLimits"][key]
+            if value is not None:
+                self.assertTrue(0 <= value["remainingPercent"] <= 100)
+        if report["resetCredits"] is not None:
+            self.assertTrue(isinstance(report["resetCredits"]["availableCount"], int))
+
+
+if __name__ == "__main__":
+    unittest.main()

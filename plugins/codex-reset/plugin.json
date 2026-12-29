@@ -1,0 +1,26 @@
+{
+  "name": "codex-reset",
+  "displayName": "Codex Reset",
+  "version": "0.1.0",
+  "description": "Track remaining Codex usage, reset times and available reset credits.",
+  "icon": "icon.svg",
+  "engines": { "cage": ">=0.2.1" },
+  "kind": "guest",
+  "permissions": [],
+  "categories": ["developer"],
+  "contributes": {
+    "mcpServers": [
+      { "id": "limits", "command": ["python3", "server.py"] }
+    ],
+    "views": [
+      {
+        "id": "dashboard",
+        "title": "Codex Reset",
+        "icon": "icon.svg",
+        "entry": "view/index.html",
+        "server": "limits",
+        "presentation": "page"
+      }
+    ]
+  }
+}

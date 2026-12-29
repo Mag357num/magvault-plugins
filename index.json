@@ -2,6 +2,112 @@
   "version": 1,
   "plugins": [
     {
+      "name": "codex-reset",
+      "version": "0.1.0",
+      "description": "Track remaining Codex usage, reset times and available reset credits.",
+      "permissions": [],
+      "author": {
+        "name": "Mag357num",
+        "official": true
+      },
+      "i18n": {
+        "zh-CN": {
+          "displayName": "Codex 额度重置",
+          "description": "查看 Codex 剩余额度、重置时间和可用重置次数。"
+        },
+        "zh-TW": {
+          "displayName": "Codex 額度重設",
+          "description": "查看 Codex 剩餘額度、重設時間和可用重設次數。"
+        },
+        "ru": {
+          "displayName": "Сброс лимитов Codex",
+          "description": "Остаток лимитов Codex, время обновления и число доступных сбросов."
+        },
+        "ar": {
+          "displayName": "إعادة ضبط حدود Codex",
+          "description": "تابع حصة Codex المتبقية ومواعيد إعادة الضبط وعدد مرات إعادة الضبط المتاحة."
+        },
+        "fa": {
+          "displayName": "بازنشانی سهمیهٔ Codex",
+          "description": "سهمیهٔ باقی‌ماندهٔ Codex، زمان بازنشانی و تعداد بازنشانی‌های در دسترس را ببینید."
+        },
+        "ko": {
+          "displayName": "Codex 한도 초기화",
+          "description": "Codex 잔여 사용량, 초기화 시간 및 사용 가능한 초기화 횟수를 확인합니다."
+        },
+        "es": {
+          "displayName": "Restablecimiento de Codex",
+          "description": "Consulta la cuota restante de Codex, cuándo se renueva y cuántos restablecimientos hay disponibles."
+        },
+        "my": {
+          "displayName": "Codex ကန့်သတ်ချက် ပြန်သတ်မှတ်ခြင်း",
+          "description": "Codex လက်ကျန်ပမာဏ၊ ပြန်သတ်မှတ်မည့်အချိန်နှင့် ပြန်သတ်မှတ်နိုင်သည့် အကြိမ်ရေကို ကြည့်ပါ။"
+        },
+        "be": {
+          "displayName": "Скід лімітаў Codex",
+          "description": "Правярайце рэшту лімітаў Codex, час абнаўлення і колькасць даступных скідаў."
+        },
+        "ps": {
+          "displayName": "د Codex د ونډې بیا تنظیم",
+          "description": "د Codex پاتې ونډه، د بیا تنظیم وخت او د شته بیا تنظیمونو شمېر وګورئ."
+        },
+        "prs": {
+          "displayName": "تنظیم مجدد سهمیهٔ Codex",
+          "description": "سهمیهٔ باقی‌ماندهٔ Codex، زمان تنظیم مجدد و تعداد دفعات در دسترس را ببینید."
+        },
+        "am": {
+          "displayName": "የCodex ገደብ እድሳት",
+          "description": "የቀረውን የCodex ኮታ፣ የሚታደስበትን ጊዜ እና ያሉትን የእድሳት ዕድሎች ይመልከቱ።"
+        },
+        "so": {
+          "displayName": "Cusboonaysiinta xadka Codex",
+          "description": "Eeg qoondada Codex ee hadhay, waqtiga cusboonaysiinta iyo tirada cusboonaysiinta la heli karo."
+        },
+        "ti": {
+          "displayName": "ምሕዳስ ገደብ Codex",
+          "description": "ዝተረፈ ናይ Codex ብጽሒት፣ ግዜ ምሕዳስን ዝርከብ ብዝሒ ዕድላት ምሕዳስን ርአ።"
+        },
+        "fr": {
+          "displayName": "Renouvellement des quotas Codex",
+          "description": "Consultez le quota restant de Codex, les dates de renouvellement et le nombre de réinitialisations disponibles."
+        }
+      },
+      "displayName": "Codex Reset",
+      "categories": [
+        "developer"
+      ],
+      "kind": "guest",
+      "engines": {
+        "cage": ">=0.2.1"
+      },
+      "contributes": {
+        "mcpServers": [
+          {
+            "id": "limits",
+            "command": [
+              "python3",
+              "server.py"
+            ]
+          }
+        ],
+        "views": [
+          {
+            "id": "dashboard",
+            "title": "Codex Reset",
+            "icon": "icon.svg",
+            "entry": "view/index.html",
+            "server": "limits",
+            "presentation": "page"
+          }
+        ]
+      },
+      "runtime": "python3",
+      "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/codex-reset/icon.svg",
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.1.0.tar.gz",
+      "sha256": "2b00ed6fccb1ba425ffe0c19a9314cc4c91c214312647e7681ff7b09a08e0512",
+      "bytes": 16090
+    },
+    {
       "name": "gitfourchette-app",
       "version": "0.1.0",
       "description": "Open-source lightweight Qt Git GUI client (GPLv3) for tracking MagVault environment and source changes.",
