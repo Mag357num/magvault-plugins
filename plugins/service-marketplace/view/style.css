@@ -22,13 +22,6 @@ main {
 h1 { margin: .85rem 0 .4rem; font-size: 1.6rem; color: var(--strong, inherit); }
 p { margin: 0; color: var(--muted, inherit); text-wrap: balance; }
 .actions { margin-top: 1.5rem; }
-.shortcuts {
-  margin-top: 1rem;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: .55rem;
-}
 button {
   padding: .75rem 1.6rem;
   border: 0;
@@ -40,14 +33,6 @@ button {
 button.primary {
   background: var(--button, #d97706);
   color: var(--button-ink, white);
-}
-button.pill {
-  padding: .45rem .95rem;
-  font-size: .88rem;
-  font-weight: 500;
-  background: transparent;
-  color: var(--ink, inherit);
-  border: 1px solid var(--line, #8886);
 }
 button:enabled:hover { filter: brightness(1.1); }
 button:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 4px; }

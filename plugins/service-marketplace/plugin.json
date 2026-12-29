@@ -1,7 +1,7 @@
 {
   "name": "service-marketplace",
   "displayName": "Service Marketplace",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Open the MagVault Service Marketplace storefront in the isolated browser.",
   "icon": "icon.svg",
   "engines": {
@@ -21,11 +21,7 @@
         "entry": "view/index.html",
         "presentation": "page",
         "openUrls": [
-          "https://magvault-marketplace-preview.liuweining930905.workers.dev/",
-          "https://magvault-marketplace-preview.liuweining930905.workers.dev/p/gpt",
-          "https://magvault-marketplace-preview.liuweining930905.workers.dev/p/gemini",
-          "https://magvault-marketplace-preview.liuweining930905.workers.dev/p/claude",
-          "https://magvault-marketplace-preview.liuweining930905.workers.dev/s/studio"
+          "https://magvault-marketplace-preview.liuweining930905.workers.dev/"
         ]
       }
     ]
