@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 CLIENT = {"name": "codex-reset", "version": VERSION}
 TOOL = {
     "name": "codex_rate_limits",
@@ -81,6 +81,7 @@ def rpc_result(replies, request_id):
         if not isinstance(reply.get("result"), dict):
             raise UsageError("invalid")
         return reply["result"]
+    raise UsageError("invalid")
 
 
 def read_usage(timeout=7):
@@ -135,7 +136,9 @@ def epoch(value):
 def window(value, now):
     if not isinstance(value, dict) or type(value.get("usedPercent")) is not int:
         return None
-    used = max(0, min(100, value["usedPercent"]))
+    used = value["usedPercent"]
+    if not 0 <= used <= 100:
+        return None
     reset = epoch(value.get("resetsAt"))
     return {
         "usedPercent": used, "remainingPercent": 100 - used,
@@ -152,29 +155,47 @@ def credits(value):
     balance = value.get("balance")
     if not isinstance(balance, str) or not re.fullmatch(r"-?[0-9]{1,16}(\.[0-9]{1,12})?", balance):
         balance = None
+    if balance is None and not any(type(value.get(k)) is bool for k in ("unlimited", "hasCredits")):
+        return None
     return {
         "balance": balance,
         **{k: value[k] if type(value.get(k)) is bool else None for k in ("unlimited", "hasCredits")},
     }
 
 
-def reset_credits(value):
+def reset_credits(value, now):
     if not isinstance(value, dict):
         return None
     # Detail rows can be capped. Neither their length nor status implies historical totals.
     result = {key + "Count": count(value.get(key + "Count", value.get(key)))
               for key in ("available", "total", "consumed", "expired")}
     rows = value.get("credits")
-    result["credits"] = None
+    details = []
+    stale = False
     if isinstance(rows, list):
-        result["credits"] = [{
-            "status": row.get("status") if row.get("status") in
-                      ("available", "redeeming", "redeemed", "expired", "consumed") else "unknown",
-            "resetType": "codexRateLimits" if row.get("resetType") == "codexRateLimits" else "unknown",
-            "grantedAt": epoch(row.get("grantedAt")),
-            "expiresAt": epoch(row.get("expiresAt")),
-        } for row in rows[:100] if isinstance(row, dict)]
-    return result
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            status = row.get("status")
+            if status not in ("available", "redeeming", "redeemed", "expired", "consumed"):
+                continue
+            expires = epoch(row.get("expiresAt"))
+            if status == "available" and row.get("expiresAt") is not None:
+                if expires is None or expires <= now:
+                    stale = True
+                    status = "expired" if expires is not None else "unknown"
+            if len(details) < 100:
+                details.append({
+                    "status": status,
+                    "resetType": "codexRateLimits" if row.get("resetType") == "codexRateLimits" else "unknown",
+                    "grantedAt": epoch(row.get("grantedAt")),
+                    "expiresAt": expires,
+                })
+    if not any(v is not None for v in result.values()) and not details:
+        return None
+    if stale:
+        result["availableCount"] = result["expiredCount"] = None
+    return {**result, "credits": details, "stale": stale}
 
 
 def bucket_id(value):
@@ -198,7 +219,7 @@ def snapshot(value, now):
 
 
 def normalize(data, now):
-    main = data.get("rateLimits")
+    main = data.get("rateLimits", {}) if isinstance(data, dict) else None
     if not isinstance(main, dict):
         raise UsageError("invalid")
     buckets = {}
@@ -212,8 +233,12 @@ def normalize(data, now):
             if len(buckets) == 64:
                 break
     resets = data.get("rateLimitResetCredits", data.get("resetCredits", main.get("resetCredits")))
-    return {"rateLimits": snapshot(main, now), "rateLimitsByLimitId": buckets,
-            "resetCredits": reset_credits(resets)}
+    summary = snapshot(main, now)
+    resets = reset_credits(resets, now)
+    if not resets and not any(s["primary"] or s["secondary"] or s["credits"]
+                              for s in [summary, *buckets.values()]):
+        raise UsageError("invalid")
+    return {"rateLimits": summary, "rateLimitsByLimitId": buckets, "resetCredits": resets}
 
 
 def read_forecast(now):

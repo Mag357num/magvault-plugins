@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const pending = new Map();
 let sequence = 0, visible = true, busy = false, initialized = false;
 let lastAttempt = 0, timer, forecast;
-let locale = "en";
+let locale = "en", creditSummary, creditBalance;
 
 function request(method, params) {
   return new Promise((resolve, reject) => {
@@ -41,7 +41,7 @@ window.addEventListener("message", event => {
 const strings = {
   en: {
     refresh: "Refresh", interval: "Refresh interval", manual: "Manual", loading: "Checking usage…",
-    updated: "Checked", remaining: "remaining", reset: "Resets in", due: "Reset time reached",
+    updated: "Checked", remaining: "remaining", reset: "Resets in", due: "Reset time reached", stale: "Refresh to check available credits",
     unknown: "Not reported", noTime: "Reset time unavailable", primary: "Primary", secondary: "Secondary",
     credits: "Reset credits", available: "available", total: "Total", consumed: "Used", expired: "Expired",
     redeeming: "In progress", redeemed: "Redeemed", balance: "Credit balance", unlimited: "Unlimited",
@@ -55,7 +55,7 @@ const strings = {
   },
   "zh-CN": {
     refresh: "刷新", interval: "刷新间隔", manual: "手动", loading: "正在查询额度…",
-    updated: "查询时间", remaining: "剩余", reset: "距重置", due: "已到重置时间",
+    updated: "查询时间", remaining: "剩余", reset: "距重置", due: "已到重置时间", stale: "请刷新以确认可用次数",
     unknown: "未提供", noTime: "暂无重置时间", primary: "主要额度", secondary: "次要额度",
     credits: "重置次数", available: "可用", total: "总计", consumed: "已用", expired: "已过期",
     redeeming: "兑换中", redeemed: "已兑换", balance: "点数余额", unlimited: "不限",
@@ -66,7 +66,7 @@ const strings = {
   },
   "zh-TW": {
     refresh: "重新整理", interval: "更新間隔", manual: "手動", loading: "正在查詢額度…",
-    updated: "查詢時間", remaining: "剩餘", reset: "距重設", due: "已到重設時間",
+    updated: "查詢時間", remaining: "剩餘", reset: "距重設", due: "已到重設時間", stale: "請重新整理以確認可用次數",
     unknown: "未提供", noTime: "暫無重設時間", primary: "主要額度", secondary: "次要額度",
     credits: "重設次數", available: "可用", total: "總計", consumed: "已用", expired: "已過期",
     redeeming: "兌換中", redeemed: "已兌換", balance: "點數餘額", unlimited: "不限",
@@ -124,6 +124,15 @@ function tick() {
     const days = left >= 86400 ? duration(Math.floor(left / 86400) * 1440) + " " : "";
     el.textContent = t.reset + " " + days + clock;
   }
+  let changed = false;
+  for (const row of creditSummary?.credits || []) {
+    if (row.status === "available" && row.expiresAt != null && now >= row.expiresAt) {
+      row.status = "expired";
+      creditSummary.availableCount = creditSummary.expiredCount = null;
+      creditSummary.stale = changed = true;
+    }
+  }
+  if (changed) showCredits(creditSummary, creditBalance);
   if (forecast && (now >= forecast.predictedAt || now >= forecast.expiresAt)) {
     forecast = null;
     $("forecast").textContent = t.standby;
@@ -156,7 +165,7 @@ function gauge(key, data) {
 function showCredits(summary, credits) {
   const box = $("credits");
   box.replaceChildren();
-  $("available").textContent = summary?.availableCount == null ? t.unknown :
+  $("available").textContent = summary?.stale ? t.stale : summary?.availableCount == null ? t.unknown :
     summary.availableCount + " " + t.available;
   const counts = ["total", "consumed", "expired"]
     .filter(k => summary?.[k + "Count"] != null)
@@ -212,7 +221,9 @@ function render(data) {
   $("windows").replaceChildren();
   gauge("primary", main.primary);
   gauge("secondary", main.secondary);
-  showCredits(data.resetCredits, main.credits);
+  creditSummary = data.resetCredits;
+  creditBalance = main.credits;
+  showCredits(creditSummary, creditBalance);
   showBuckets(data.rateLimitsByLimitId, main);
   $("usage").hidden = false;
   tick();

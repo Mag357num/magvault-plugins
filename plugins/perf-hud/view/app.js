@@ -5,7 +5,11 @@ let nextId = 1;
 function request(method, params) {
   return new Promise((resolve, reject) => {
     const id = nextId++;
-    waiting.set(id, { resolve, reject });
+    const timeout = setTimeout(() => {
+      waiting.delete(id);
+      reject(new Error("Request timed out"));
+    }, 12000);
+    waiting.set(id, { resolve, reject, timeout });
     window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
   });
 }
@@ -22,6 +26,7 @@ window.addEventListener("message", event => {
   }
   const pending = waiting.get(message.id);
   if (!pending) return;
+  clearTimeout(pending.timeout);
   waiting.delete(message.id);
   if (message.error) pending.reject(new Error(message.error.message || "request failed"));
   else pending.resolve(message.result);
@@ -506,6 +511,8 @@ function updateApp(row, app) {
   const split = [];
   if (app.has_gpu_proc || gpu >= 0.1) split.push("GPU " + gpu.toFixed(1) + "%");
   if (app.has_gpu_proc || vnc >= 0.1) split.push("VNC " + vnc.toFixed(1) + "%");
+  const headless = Number(app.headless_gpu_cpu_percent) || 0;
+  if (headless >= 0.1) split.push("Headless GPU " + headless.toFixed(1) + "%");
   put(row.split, split.join(" · "));
   row.split.hidden = !split.length;
   row.peak.hidden = !(app.peak_fps > 0);

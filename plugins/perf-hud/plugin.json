@@ -1,7 +1,7 @@
 {
   "name": "perf-hud",
   "displayName": "Performance HUD",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Live resource stalls, 60-second peaks, disk latency, per-app CPU, memory and frame timing.",
   "icon": "icon.svg",
   "engines": { "cage": ">=0.2.1" },

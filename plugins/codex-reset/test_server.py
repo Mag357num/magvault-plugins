@@ -138,6 +138,11 @@ class StdioTests(unittest.TestCase):
             frame(4, "tools/call", name=name, arguments={"path": MARKER}),
             frame(5, "ping"), frame(6, "unknown"),
         ]
+        # This subprocess uses the real clock, so keep its credit in the future.
+        credit = {**SUMMARY["credits"][0], "expiresAt": int(time.time()) + 400}
+        os.environ["PAYLOAD"] = json.dumps({
+            **PAYLOAD, "rateLimitResetCredits": {**SUMMARY, "credits": [credit]},
+        })
         proc = subprocess.run([sys.executable, "-B", str(HERE / "server.py")],
                               input="\n".join(lines) + "\n", text=True, capture_output=True,
                               check=True, timeout=3)
@@ -148,6 +153,8 @@ class StdioTests(unittest.TestCase):
         self.assertTrue(all(item["jsonrpc"] == "2.0" for item in out))
         self.assertEqual(out[0]["error"]["code"], -32700)
         self.assertEqual(out[1]["result"]["protocolVersion"], "2025-06-18")
+        manifest = json.loads((HERE / "plugin.json").read_text())
+        self.assertEqual(out[1]["result"]["serverInfo"]["version"], manifest["version"])
         self.assertEqual(out[2]["result"]["tools"][0]["name"], name)
         tool = out[3]["result"]
         self.assertFalse(tool["isError"])
@@ -209,8 +216,24 @@ class NormalizationTests(unittest.TestCase):
             summary = {"availableCount": 0, "totalCount": 4, "consumedCount": 3,
                        "expiredCount": 1, "credits": rows}
             report = server.normalize({"rateLimits": {}, "resetCredits": summary}, NOW)
-            self.assertEqual(report["resetCredits"], summary)
+            self.assertEqual(report["resetCredits"], {**summary, "credits": [], "stale": False})
             self.assertIsNone(report["rateLimits"]["secondary"])
+
+    def test_stale_available_credit_invalidates_counts(self):
+        for expires, status in ((NOW - 1, "expired"), (NOW, "expired"), ("bad", "unknown")):
+            with self.subTest(expires=expires):
+                summary = {
+                    "availableCount": 2, "expiredCount": 1, "consumedCount": 3, "totalCount": 6,
+                    "credits": [{"status": "available", "expiresAt": expires},
+                                {"status": "available", "expiresAt": NOW + 1}],
+                }
+                result = server.normalize({"resetCredits": summary}, NOW)["resetCredits"]
+                self.assertTrue(result["stale"])
+                self.assertIsNone(result["availableCount"])
+                self.assertIsNone(result["expiredCount"])
+                self.assertEqual(result["consumedCount"], 3)
+                self.assertEqual(result["totalCount"], 6)
+                self.assertEqual([row["status"] for row in result["credits"]], [status, "available"])
 
     def test_malformed_and_private_fields(self):
         with self.assertRaises(server.UsageError):
@@ -225,8 +248,9 @@ class NormalizationTests(unittest.TestCase):
         self.assertNotIn(MARKER, json.dumps(report))
         self.assertNotIn("sk-test", json.dumps(report))
         self.assertIsNone(report["rateLimits"]["primary"])
-        self.assertIsNone(report["rateLimits"]["secondary"]["resetsAt"])
-        self.assertEqual(report["rateLimits"]["secondary"]["remainingPercent"], 0)
+        self.assertIsNone(report["rateLimits"]["secondary"])
+        self.assertIsNone(report["resetCredits"])
+        self.assertIsNone(server.epoch(10**20))
         self.assertTrue(report["rateLimits"]["credits"]["unlimited"])
         self.assertEqual(server.epoch("2027-01-15T08:00:30Z"), NOW + 30)
         self.assertIsNone(server.epoch("2027-01-15T08:00:30"))
@@ -246,8 +270,14 @@ class LiveTests(unittest.TestCase):
             value = report["rateLimits"][key]
             if value is not None:
                 self.assertTrue(0 <= value["remainingPercent"] <= 100)
-        if report["resetCredits"] is not None:
-            self.assertTrue(isinstance(report["resetCredits"]["availableCount"], int))
+        summary = report["resetCredits"]
+        if summary is not None:
+            self.assertIsInstance(summary["stale"], bool)
+            if summary["stale"]:
+                self.assertIsNone(summary["availableCount"])
+                self.assertIsNone(summary["expiredCount"])
+            elif summary["availableCount"] is not None:
+                self.assertIsInstance(summary["availableCount"], int)
 
 
 if __name__ == "__main__":

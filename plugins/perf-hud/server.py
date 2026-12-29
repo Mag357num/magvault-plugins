@@ -25,7 +25,7 @@ except Exception:
     HAS_XLIB = False
 
 _ENV_LOCK = threading.Lock()
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 
 TOOLS = [{
     "name": "perf_telemetry",
@@ -36,7 +36,7 @@ TOOLS = [{
 }]
 
 RESERVED_RE = re.compile(
-    r"\b(?:cage|guest|vm)\b|virtual\s+machine|虚拟机|客机",
+    r"(?<![a-z0-9\x80-\U0010ffff])(?:cage|guest|vm)(?![a-z0-9\x80-\U0010ffff])|virtual\s+machine|虚拟机|客机",
     re.IGNORECASE,
 )
 
@@ -58,21 +58,44 @@ def read_cgroup_cpu_usec(cg_dir: Path) -> int | None:
         for line in (cg_dir / "cpu.stat").read_text(encoding="ascii").splitlines():
             if line.startswith("usage_usec "):
                 return int(line.split()[1])
-    except (OSError, ValueError):
+    except (OSError, ValueError, IndexError):
         return None
     return None
 
 
 def read_cgroup_pids(cg_dir: Path) -> set[int]:
     pids: set[int] = set()
-    try:
-        for line in (cg_dir / "cgroup.procs").read_text(encoding="ascii").splitlines():
-            line = line.strip()
-            if line.isdigit():
-                pids.add(int(line))
-    except OSError:
-        pass
+    pending = [cg_dir]
+    for _ in range(256):
+        if not pending:
+            break
+        group = pending.pop()
+        try:
+            with (group / "cgroup.procs").open(encoding="ascii") as f:
+                pids.update(int(line) for line in f if line.strip().isdigit())
+            with os.scandir(group) as entries:
+                for entry in entries:
+                    if len(pending) >= 256:
+                        break
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append(Path(entry.path))
+        except (OSError, ValueError):
+            continue
     return pids
+
+
+def cgroup_roots(groups):
+    groups = set(groups)
+    return [g for g in groups if groups.isdisjoint(g.parents)]
+
+
+def cpu_delta(previous, now, ticks):
+    if previous is None:
+        return None
+    dt, delta = now - previous[0], ticks - previous[1]
+    if not 0.05 < dt <= 10 or delta < 0:
+        return None
+    return delta / dt
 
 
 def read_psi(path: Path, scope: bytes) -> int | None:
@@ -775,6 +798,9 @@ class DisplayWatcher:
                 pass
         self.conn = None
         self.dmg = None
+        self.frames.clear()
+        self.fps_history.clear()
+        self.target_hz = self.width = self.height = 0
 
 
 class FpsMonitorThread:
@@ -886,9 +912,9 @@ class TelemetryCollector:
         self.resources = ResourceSampler(self.page_size)
         self._last_report = None
         self._other_cache = None
-        self._last_app_cpu: dict[str, tuple[float, int]] = {}
-        self._last_app_proc_cpu: dict[int, tuple[float, int]] = {}
-        self._last_proc_cpu: dict[int, tuple[float, int]] = {}
+        self._last_app_cpu: dict[tuple, tuple[float, int]] = {}
+        self._last_app_proc_cpu: dict[int, tuple[float, int, int]] = {}
+        self._last_proc_cpu: dict[int, tuple[float, int, int]] = {}
         self._graphics_cache: tuple[float, dict] | None = None
         self._graphics_displays = ()
         self.fps_monitor = FpsMonitorThread()
@@ -954,56 +980,89 @@ class TelemetryCollector:
         self._graphics_cache = (now, info)
         return dict(info)
 
-    def _app_render_breakdown(self, pids: set[int], now: float) -> tuple[float, float, bool, bool]:
-        """Return (gpu_cpu_pct, vnc_cpu_pct, has_gpu_proc, dri3_enabled) for an app's PIDs."""
-        gpu_pct = 0.0
-        vnc_pct = 0.0
-        has_gpu_proc = False
-        dri3 = False
-        for pid in pids:
-            # The compact low-FPS check can visit many app PIDs per poll.
-            # Read the same files without building Path objects per process.
-            proc_dir = f"/proc/{pid}"
+    def _group_cpu(self, aid, groups, now, current):
+        rate, complete = 0.0, True
+        for group in groups:
             try:
-                with open(proc_dir + "/cmdline", "rb", buffering=0) as f:
-                    cmd_bytes = f.read()
+                info = group.stat()
+                key = (aid, group, info.st_dev, info.st_ino)
+            except OSError:
+                complete = False
+                continue
+            ticks = read_cgroup_cpu_usec(group)
+            if ticks is None:
+                complete = False
+                continue
+            current[key] = (now, ticks)
+            delta = cpu_delta(self._last_app_cpu.get(key), now, ticks)
+            if delta is None:
+                complete = False
+            else:
+                rate += delta
+        return rate / 10000, complete
+
+    def _process_cpu(self, history, pid, start, ticks, now):
+        previous = history.get(pid)
+        history[pid] = now, ticks, start
+        if not previous or previous[2] != start:
+            return 0.0
+        rate = cpu_delta(previous, now, ticks) or 0.0
+        return min(100.0, 100 * rate / self.clk_tck / self.cores)
+
+    def _app_render_breakdown(self, pids: set[int], now: float):
+        """Separate Chromium automation from the interactive display renderer."""
+        gpu_pct = vnc_pct = headless_pct = 0.0
+        has_gpu = dri3 = False
+        commands, stats = {}, {}
+
+        def proc_stat(pid):
+            if pid not in stats:
+                with open(f"/proc/{pid}/stat", encoding="ascii", errors="ignore") as f:
+                    fields = f.read().rsplit(")", 1)[1].split()
+                stats[pid] = int(fields[1]), int(fields[19]), int(fields[11]) + int(fields[12])
+            return stats[pid]
+
+        for pid in pids:
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb", buffering=0) as f:
+                    commands[pid] = f.read(65536).split(b"\0")
             except OSError:
                 continue
-            if not cmd_bytes:
+        roots = {pid for pid, argv in commands.items()
+                 if any(arg == b"--headless" or arg.startswith(b"--headless=") for arg in argv)
+                 or argv[0].rsplit(b"/", 1)[-1] in (b"headless_shell", b"chrome-headless-shell")}
+
+        def is_headless(pid):
+            if roots:
+                for _ in range(24):
+                    if pid in roots:
+                        return True
+                    if pid not in commands:
+                        break
+                    pid = proc_stat(pid)[0]
+            return False
+
+        for pid, argv in commands.items():
+            gpu = b"--type=gpu-process" in argv
+            vnc = argv[0].rsplit(b"/", 1)[-1] in (b"Xtigervnc", b"Xvnc")
+            if not (gpu or vnc):
                 continue
-            is_gpu = b"--type=gpu-process" in cmd_bytes
-            is_vnc = b"Xtigervnc" in cmd_bytes or b"Xvnc" in cmd_bytes
-            if not is_gpu and not is_vnc:
-                continue
-            if is_gpu:
-                has_gpu_proc = True
-            if is_vnc and b"-rendernode" in cmd_bytes:
-                dri3 = True
             try:
-                with open(proc_dir + "/stat", encoding="ascii", errors="ignore") as f:
-                    stat_txt = f.read()
-                rparen = stat_txt.rfind(")")
-                if rparen < 0:
-                    continue
-                fields = stat_txt[rparen + 2:].split()
-                if len(fields) < 15:
-                    continue
-                ticks = int(fields[11]) + int(fields[12])
-            except (OSError, ValueError):
+                _, start, ticks = proc_stat(pid)
+                automated = gpu and is_headless(pid)
+            except (IndexError, ValueError, OSError):
                 continue
-            prev = self._last_app_proc_cpu.get(pid)
-            self._last_app_proc_cpu[pid] = (now, ticks)
-            pct = 0.0
-            if prev is not None:
-                dt = now - prev[0]
-                dticks = ticks - prev[1]
-                if dt > 0.05 and dticks >= 0:
-                    pct = max(0.0, min(100.0, (dticks / self.clk_tck) / dt / self.cores * 100.0))
-            if is_gpu:
+            pct = self._process_cpu(self._last_app_proc_cpu, pid, start, ticks, now)
+            if automated:
+                headless_pct += pct
+            elif gpu:
+                has_gpu = True
                 gpu_pct += pct
-            if is_vnc:
+            elif vnc:
+                dri3 |= b"-rendernode" in argv
                 vnc_pct += pct
-        return round(min(100.0, gpu_pct), 1), round(min(100.0, vnc_pct), 1), has_gpu_proc, dri3
+        return (round(min(100.0, gpu_pct), 1), round(min(100.0, vnc_pct), 1),
+                has_gpu, dri3, round(min(100.0, headless_pct), 1))
 
     def system_memory(self) -> dict:
         vals: dict[str, int] = {}
@@ -1057,17 +1116,7 @@ class TelemetryCollector:
             seen_pids.add(pid)
             ticks = utime + stime
             rss = max(0, rss_pages * self.page_size)
-            prev = self._last_proc_cpu.get(pid)
-            self._last_proc_cpu[pid] = (now, ticks)
-
-            pct = 0.0
-            if prev is not None:
-                dt = now - prev[0]
-                dticks = ticks - prev[1]
-                if dt > 0.05 and dticks >= 0:
-                    # Percentage of total machine CPU capacity (0..100%)
-                    pct = (dticks / self.clk_tck) / dt / self.cores * 100.0
-                    pct = max(0.0, min(100.0, pct))
+            pct = self._process_cpu(self._last_proc_cpu, pid, fields[19], ticks, now)
 
             total_cpu_pct += pct
             total_rss += rss
@@ -1107,6 +1156,9 @@ class TelemetryCollector:
         if self._last_report and now - self._last_report[0] < 0.25 and (not detail or "other" in self._last_report[1]):
             return self._last_report[1]
         discovered = discover_apps()
+        current = {}
+        for app in discovered:
+            app["cgroups"] = cgroup_roots(app["cgroups"])
         # Preserve cheap 60s peaks in compact mode, so expanding after a stall
         # still shows it. Skip group PSI, graphics probes and full process scans.
         sys_cpu, resources, app_pressure = self.resources.sample(now, discovered if detail else [])
@@ -1117,38 +1169,24 @@ class TelemetryCollector:
 
         app_rows: list[dict] = []
         app_pids: set[int] = set()
-        seen_ids: set[str] = set()
 
         for app in discovered:
             aid = app["id"]
-            seen_ids.add(aid)
             f = fps_stats.get(aid, {"fps": None, "fps_active": False, "fps_mode": "idle", "peak_fps": 0, "target_hz": 0.0, "width": 0, "height": 0})
             # Only the legacy low-FPS classifier needs process CPU in compact mode.
             check_render = detail or (f["target_hz"] >= 60 and 0 < (f["fps"] or 0) < 30)
-            cpu_usec = 0
+            core_pct, complete = self._group_cpu(aid, app["cgroups"], now, current)
             mem_bytes = 0
             this_app_pids: set[int] = set()
             for cg in app["cgroups"]:
-                u = read_cgroup_cpu_usec(cg)
-                if u is not None:
-                    cpu_usec += u
                 if detail:
                     mem_bytes += read_int(cg / "memory.current") or 0
                 if check_render:
                     this_app_pids |= read_cgroup_pids(cg)
+            this_app_pids -= app_pids
             app_pids |= this_app_pids
-            gpu_cpu_pct, vnc_cpu_pct, has_gpu_proc, dri3 = self._app_render_breakdown(this_app_pids, now)
-
-            prev = self._last_app_cpu.get(aid)
-            self._last_app_cpu[aid] = (now, cpu_usec)
-            cpu_pct = 0.0
-            core_pct = 0.0
-            if prev is not None:
-                dt = now - prev[0]
-                du = cpu_usec - prev[1]
-                if dt > 0.05 and du >= 0:
-                    core_pct = (du / 1_000_000.0) / dt * 100.0
-                    cpu_pct = min(100.0, core_pct / self.cores)
+            gpu_cpu_pct, vnc_cpu_pct, has_gpu_proc, dri3, headless = self._app_render_breakdown(this_app_pids, now)
+            cpu_pct = min(100.0, core_pct / self.cores)
 
             fps_active = bool(f.get("fps_active", False))
             fps_mode = str(f.get("fps_mode") or ("motion" if fps_active else "idle"))
@@ -1172,6 +1210,8 @@ class TelemetryCollector:
                 "display": app["display"],
                 "cpu_percent": round(cpu_pct, 1),
                 "core_percent": round(core_pct, 1),
+                "cpu_complete": complete,
+                "headless_gpu_cpu_percent": headless,
                 "gpu_cpu_percent": gpu_cpu_pct,
                 "vnc_cpu_percent": vnc_cpu_pct,
                 "gpu_core_percent": gpu_core_pct,
@@ -1189,8 +1229,7 @@ class TelemetryCollector:
                 "height": f["height"],
             })
 
-        for stale in set(self._last_app_cpu.keys()) - seen_ids:
-            del self._last_app_cpu[stale]
+        self._last_app_cpu = current
         for dead_pid in set(self._last_app_proc_cpu.keys()) - app_pids:
             del self._last_app_proc_cpu[dead_pid]
 
@@ -1220,8 +1259,8 @@ class TelemetryCollector:
         graphics = self._detect_graphics(discovered, now)
         # The full /proc process scan is costlier than the resource counters.
         # Refresh it on app changes or every two seconds, even at 0.5s UI refresh.
-        if not self._other_cache or now - self._other_cache[0] >= 2 or self._other_cache[1] != seen_ids:
-            self._other_cache = (now, seen_ids, self.other_process_breakdown(app_pids, now))
+        if not self._other_cache or now - self._other_cache[0] >= 2 or self._other_cache[1] != app_pids:
+            self._other_cache = (now, app_pids, self.other_process_breakdown(app_pids, now))
         other_cpu, other_rss, top_other = self._other_cache[2]
         one, five, fifteen = os.getloadavg()
         disk = shutil.disk_usage(os.path.expanduser("~"))
@@ -1258,8 +1297,8 @@ def answer(message: dict) -> dict | None:
         try:
             args = params.get("arguments")
             report = COLLECTOR.collect(detail=not isinstance(args, dict) or args.get("detail") is not False)
-        except Exception as failure:
-            return {"content": [{"type": "text", "text": f"failed: {sanitize_text(str(failure))}"}], "isError": True}
+        except Exception:
+            return {"content": [{"type": "text", "text": "Telemetry unavailable"}], "isError": True}
         return {"content": [{"type": "text", "text": json.dumps(report, ensure_ascii=False)}], "structuredContent": report}
     if method == "ping":
         return {}
@@ -1284,7 +1323,7 @@ def main() -> None:
         try:
             result = answer(request)
         except Exception as exc:
-            reply["error"] = {"code": -32603, "message": f"internal error: {sanitize_text(str(exc))}"}
+            reply["error"] = {"code": -32603, "message": "Internal error"}
         else:
             if result is None:
                 reply["error"] = {"code": -32601, "message": "method not found"}

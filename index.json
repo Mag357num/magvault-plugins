@@ -3,7 +3,7 @@
   "plugins": [
     {
       "name": "codex-reset",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Track remaining Codex usage, reset times and available reset credits.",
       "permissions": [],
       "author": {
@@ -103,9 +103,9 @@
       },
       "runtime": "python3",
       "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/codex-reset/icon.svg",
-      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.1.0.tar.gz",
-      "sha256": "2b00ed6fccb1ba425ffe0c19a9314cc4c91c214312647e7681ff7b09a08e0512",
-      "bytes": 16090
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.1.1.tar.gz",
+      "sha256": "60c3c47100dc5708eb41b65eb15d8254e8515b1f99ca0aa13828b561a00f779a",
+      "bytes": 16846
     },
     {
       "name": "gitfourchette-app",
@@ -456,7 +456,7 @@
     },
     {
       "name": "perf-hud",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "description": "Live resource stalls, 60-second peaks, disk latency, per-app CPU, memory and frame timing.",
       "permissions": [],
       "author": {
@@ -558,9 +558,9 @@
       },
       "runtime": "python3",
       "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/perf-hud/icon.svg",
-      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/perf-hud-0.2.3.tar.gz",
-      "sha256": "63ca3869ee3d21575632fc546c9a0032eea73becd687ba97f341fce5bbf7fc3b",
-      "bytes": 31130
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/perf-hud-0.2.4.tar.gz",
+      "sha256": "8554ad649dc61e2c2478925d7627da8a6722c458b3c40b1d9ab1d0b2ccd1a060",
+      "bytes": 31744
     },
     {
       "name": "service-marketplace",
