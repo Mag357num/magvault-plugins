@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>服务市集</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main>
+    <svg aria-hidden="true" width="52" height="52" viewBox="0 0 48 48" fill="none">
+      <rect width="48" height="48" rx="12" fill="#17171a"/>
+      <path d="M11 19l2.6-7h20.8L37 19" stroke="#f59e0b" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M10 19h28v2.5a4.5 4.5 0 0 1-9 0 4.5 4.5 0 0 1-9 0 4.5 4.5 0 0 1-10 0V19Z" fill="#f59e0b" fill-opacity=".18" stroke="#f59e0b" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="M14 26v10h20V26" stroke="#e4e4e7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="20.5" y="29" width="7" height="7" rx="1.5" fill="#f59e0b"/>
+    </svg>
+    <h1 id="title">MagVault 服务市集</h1>
+    <p id="subtitle">在内置隔离浏览器中打开独立 Web 服务市集（Preview），浏览技术服务档位、摊位与订单流程。</p>
+    <div class="actions">
+      <button type="button" class="primary" data-url="https://magvault-marketplace-preview.liuweining930905.workers.dev/" disabled id="open-home">打开服务市集</button>
+    </div>
+    <div class="shortcuts" aria-label="快捷入口">
+      <button type="button" class="pill" data-url="https://magvault-marketplace-preview.liuweining930905.workers.dev/p/gpt" disabled id="open-gpt">GPT 技术服务</button>
+      <button type="button" class="pill" data-url="https://magvault-marketplace-preview.liuweining930905.workers.dev/p/gemini" disabled id="open-gemini">Gemini 技术服务</button>
+      <button type="button" class="pill" data-url="https://magvault-marketplace-preview.liuweining930905.workers.dev/p/claude" disabled id="open-claude">Claude 技术服务</button>
+      <button type="button" class="pill" data-url="https://magvault-marketplace-preview.liuweining930905.workers.dev/s/studio" disabled id="open-studio">官方自营摊位</button>
+    </div>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>

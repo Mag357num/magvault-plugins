@@ -1,0 +1,62 @@
+{
+  "zh-CN": {
+    "displayName": "服务市集",
+    "description": "在内置隔离浏览器中一键打开 MagVault 服务市集网页店面。"
+  },
+  "zh-TW": {
+    "displayName": "服務市集",
+    "description": "在內建隔離瀏覽器中一鍵開啟 MagVault 服務市集網頁店面。"
+  },
+  "ru": {
+    "displayName": "Маркетплейс сервисов",
+    "description": "Открывает веб-витрину MagVault Service Marketplace во встроенном изолированном браузере."
+  },
+  "ar": {
+    "displayName": "سوق الخدمات",
+    "description": "افتح واجهة متجر MagVault Service Marketplace مباشرة في المتصفح المعزول المدمج."
+  },
+  "fa": {
+    "displayName": "بازارچه خدمات",
+    "description": "باز کردن سریع فروشگاه وب MagVault Service Marketplace در مرورگر ایزوله داخلی."
+  },
+  "ko": {
+    "displayName": "서비스 마켓플레이스",
+    "description": "내장 격리 브라우저에서 MagVault 서비스 마켓플레이스 웹 스토어를 빠르게 엽니다."
+  },
+  "es": {
+    "displayName": "Mercado de servicios",
+    "description": "Abre el escaparate web de MagVault Service Marketplace en el navegador aislado integrado."
+  },
+  "my": {
+    "displayName": "ဝန်ဆောင်မှု ဈေးကွက်",
+    "description": "သီးခြားဘရောက်ဇာအတွင်း MagVault ဝန်ဆောင်မှု ဈေးကွက် ဝဘ်ဆိုင်ကို အလွယ်တကူ ဖွင့်ပါ။"
+  },
+  "be": {
+    "displayName": "Маркетплэйс сэрвісаў",
+    "description": "Хуткае адкрыццё вэб-вітрыны MagVault Service Marketplace ва ўбудаваным ізаляваным браўзеры."
+  },
+  "ps": {
+    "displayName": "د خدمتونو بازار",
+    "description": "په دننني جلا براوزر کې د MagVault Service Marketplace ویب پلورنځی په اسانۍ پرانیزئ."
+  },
+  "prs": {
+    "displayName": "بازارچه خدمات",
+    "description": "باز کردن سریع فروشگاه وب MagVault Service Marketplace در مرورگر ایزوله داخلی."
+  },
+  "am": {
+    "displayName": "የአገልግሎት ገበያ",
+    "description": "የMagVault Service Marketplace ድረ-ገጽ መደብርን በተገለለው አሳሽ ውስጥ በፍጥነት ይክፈቱ።"
+  },
+  "so": {
+    "displayName": "Suuqa Adeegyada",
+    "description": "Si degdeg ah ugu fur dukaanka webka ee MagVault Service Marketplace biraawsarka gooni-goosadka ah."
+  },
+  "ti": {
+    "displayName": "ዕዳጋ ኣገልግሎታት",
+    "description": "መደብር ዌብ MagVault Service Marketplace ኣብ ውሽጣዊ ተነጺሉ ዝሰርሕ ዳህሳሲ ብቕልጡፍ ክፈት።"
+  },
+  "fr": {
+    "displayName": "Marché des services",
+    "description": "Ouvre la vitrine web MagVault Service Marketplace dans le navigateur isolé intégré."
+  }
+}
