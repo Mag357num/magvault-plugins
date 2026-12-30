@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AI Quota Reset</title>
+  <title>Bonus Quota Reset Forecast</title>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
@@ -11,8 +11,8 @@
 <main>
   <header class="row">
     <div>
-      <h1 id="title">AI Quota Reset</h1>
-      <p>Anthropic · OpenAI · Google</p>
+      <h1 id="title">Bonus Quota Reset Forecast</h1>
+      <p id="subtitle"></p>
     </div>
     <div class="line">
       <select id="interval" aria-label="Refresh interval">
@@ -32,34 +32,56 @@
   </header>
   <p id="status" role="status"></p>
   <section id="forecast-panel">
-    <h2 id="forecast-title">Today’s reset forecast</h2>
+    <div class="row"><h2 id="forecast-title"></h2><small id="zone"></small></div>
     <div id="forecast"></div>
   </section>
-  <div id="providers"></div>
+  <aside id="bonus" hidden></aside>
+  <div class="overview">
+    <section>
+      <h2 id="stats-title"></h2>
+      <div id="stats"></div>
+      <p id="last"></p>
+    </section>
+    <section>
+      <div class="row">
+        <h2 id="calendar-title"></h2>
+        <div class="line">
+          <button id="prev" type="button">‹</button>
+          <b id="month" aria-live="polite"></b>
+          <button id="next" type="button">›</button>
+        </div>
+      </div>
+      <div id="calendar"></div>
+      <div id="legend" class="line"></div>
+    </section>
+  </div>
   <section>
-    <div class="row">
-      <h2 id="events-title">Quota news &amp; incidents</h2>
-      <div id="filters" class="line" role="group"></div>
-    </div>
+    <div class="row"><h2 id="events-title"></h2><button id="date-filter" hidden></button></div>
+    <div id="filters" class="line chips" role="group"></div>
+    <div id="types" class="line chips" role="group"></div>
     <div id="timeline"></div>
   </section>
-  <p id="local-note" hidden></p>
-  <section id="usage" hidden>
-    <div class="line">
-      <h2 id="personal-title">Personal Codex usage</h2>
+  <details id="watch">
+    <summary id="watch-title"></summary>
+    <div id="incidents"></div>
+  </details>
+  <details id="personal">
+    <summary id="personal-title"></summary>
+    <p id="local-note" hidden></p>
+    <div id="usage" hidden>
       <span class="badge" id="plan" hidden></span>
+      <div class="windows" id="windows"></div>
+      <div class="row detail">
+        <h2 id="credits-title"></h2>
+        <span class="badge" id="available"></span>
+      </div>
+      <div id="credits"></div>
+      <details id="buckets" hidden>
+        <summary id="buckets-title"></summary>
+        <div id="breakdown"></div>
+      </details>
     </div>
-    <div class="windows" id="windows"></div>
-    <div class="row detail">
-      <h2 id="credits-title">Reset credits</h2>
-      <span class="badge" id="available"></span>
-    </div>
-    <div id="credits"></div>
-    <details id="buckets" hidden>
-      <summary id="buckets-title">Additional limits</summary>
-      <div id="breakdown"></div>
-    </details>
-  </section>
+  </details>
 </main>
 </body>
 </html>

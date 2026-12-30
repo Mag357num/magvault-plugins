@@ -4,7 +4,10 @@ const $ = id => document.getElementById(id);
 const pending = new Map();
 let sequence = 0, visible = true, busy = false, initialized = false;
 let lastAttempt = 0, timer, parentOrigin;
-let selected = "all", dashboard = {}, nextChange = 0;
+const filters = {filters: "all", types: "all"};
+let dashboard = {}, nextChange = Infinity, historyItems = [], upcoming = [], selectedDay = "";
+let month = new Date(Date.now());
+month = new Date(month.getFullYear(), month.getMonth(), 1);
 let locale = "en", creditSummary, creditBalance;
 
 function request(method, params) {
@@ -45,24 +48,56 @@ window.addEventListener("message", event => {
   else call.resolve(msg.result);
 });
 
-const vendors = {anthropic: "Anthropic", openai: "OpenAI", google: "Google"};
-const products = {anthropic: "Claude / Claude Code", openai: "Codex / ChatGPT", google: "Gemini / AI Studio / Antigravity"};
+const vendors = {openai: "OpenAI", anthropic: "Anthropic", google: "Google"};
+const types = ["direct_reset", "reset_credit", "promo_boost", "incident_compensation"];
 const strings = {
-  en: {
-    title: "AI Quota Reset", forecast: "Today’s reset forecast", events: "Quota news & incidents",
+  "en": {
+    title: "Bonus Quota Reset Forecast",
+    subtitle: "Bonus resets / Reset credits / Temporary boosts / Outage compensation",
+    forecast: "Upcoming and active bonus resets",
+    events: "Bonus reset history",
+    stats: "Confirmed in the last 90 days",
+    calendar: "Reset calendar",
+    prev: "Previous month",
+    next: "Next month",
+    watch: "Quota and capacity incidents",
+    personal: "Local Codex usage and reset credits",
+    none: "No new official bonus reset forecast",
+    official: "Official announcements",
+    noHistory: "No matching bonus resets",
+    noIncidents: "No related incidents reported",
+    local: "Local estimate",
+    source: "View source ↗",
+    openFailed: "Couldn’t open · Retry",
+    all: "All",
+    direct_reset: "Automatic reset",
+    auto: "Automatic reset",
+    reset_credit: "Reset credit",
+    cards: "Reset credits",
+    promo_boost: "Temporary boost",
+    incident_compensation: "Outage compensation",
+    announced: "Announced",
+    rolling_out: "Rolling out",
+    confirmed: "Delivery confirmed",
+    official_exact: "Official time",
+    official_window: "Official window",
+    historical_estimate: "Historical estimate",
+    scopeUnknown: "Scope to be confirmed",
+    starts: "Starts in",
+    ends: "Window ends in",
+    provider: "Provider",
+    type: "Reset type",
+    recent: "Total confirmed",
+    automatic: "Automatic bonus resets",
+    median: "Median interval",
+    since: "Since last reset",
+    bonus: "Local Codex account · {n} reset credits available",
+    missing: "No local usage data",
+    localError: "Local usage unavailable",
+    resolved: "Resolved",
+    active: "Ongoing",
     refresh: "Refresh", interval: "Refresh interval", manual: "Manual", minutes: "min", loading: "Checking for updates…",
     updated: "Updated", unavailable: "Couldn’t refresh. Try again.", offlineFeed: "Cloud news unavailable",
-    operational: "Operational", degraded: "Degraded", outage: "Disruption", offline: "Offline",
-    anthropic: "Claude sessions can reset after 5 hours. Weekly limits follow your account schedule.",
-    openai: "Codex may have 5-hour and weekly limits. ChatGPT limits vary by model and plan.",
-    google: "Gemini API daily requests reset at midnight Pacific per project. Other products vary.",
-    daily: "Gemini API · Daily at 00:00 PT", estimate: "Estimated", active: "Active", resolved: "Resolved",
-    all: "All", global_reset: "Global reset", promo_boost: "Quota boost", incident_compensation: "Compensation",
-    scheduled_reset: "Scheduled reset", official_status: "Service status", policy_update: "Policy update",
-    empty: "No recent updates. See the reset schedules above.", source: "Source ↗", rules: "Reset rules ↗",
-    openFailed: "Couldn’t open · Retry", personal: "Personal Codex usage", local: "Local forecast",
-    missing: "No signed-in Codex CLI detected. Quota news for all three providers is still available.",
-    localError: "Personal Codex usage is unavailable. You can still follow all three providers.",
     remaining: "remaining", reset: "Resets in", due: "Reset time reached", stale: "Refresh to check available credits",
     unknown: "Not reported", noTime: "Reset time unavailable", primary: "Primary", secondary: "Secondary",
     credits: "Reset credits", available: "available", total: "Total", consumed: "Used", expired: "Expired",
@@ -70,20 +105,52 @@ const strings = {
     expires: "Expires", limits: "Additional limits"
   },
   "zh-CN": {
-    title: "AI 额度重置", forecast: "今日重置预告", events: "额度动态与服务事件",
+    title: "额外额度重置预告",
+    subtitle: "非自然额外重置 / 重置卡 / 限时加赠 / 故障补偿",
+    forecast: "未来与进行中的额外重置预告",
+    events: "历史非自然重置时间线",
+    stats: "近 90 天非自然重置统计",
+    calendar: "月度重置日历",
+    prev: "上个月",
+    next: "下个月",
+    watch: "上游限额与容量故障观察",
+    personal: "本机 Codex 常规额度与重置卡（辅助）",
+    none: "当前暂无新的官方额外重置预告",
+    official: "官方公告",
+    noHistory: "暂无符合条件的额外重置记录",
+    noIncidents: "暂无相关故障记录",
+    local: "本地推算",
+    source: "查看原帖 ↗",
+    openFailed: "打开失败，重试",
+    all: "全部",
+    direct_reset: "全员自动重置",
+    auto: "自动重置",
+    reset_credit: "额外重置卡",
+    cards: "重置卡",
+    promo_boost: "限时加赠",
+    incident_compensation: "故障补偿",
+    announced: "预告中",
+    rolling_out: "发放中",
+    confirmed: "已确认到账",
+    official_exact: "官方精确",
+    official_window: "官方区间",
+    historical_estimate: "历史推算",
+    scopeUnknown: "范围待明确",
+    starts: "距开始",
+    ends: "距区间结束",
+    provider: "服务商",
+    type: "重置类型",
+    recent: "近 90 天总计",
+    automatic: "自动额外重置",
+    median: "历史间隔中位数",
+    since: "距上次",
+    bonus: "本机 Codex 账号检测到 {n} 张可用额外重置卡",
+    missing: "暂无本机用量数据",
+    localError: "本机用量暂不可用",
+    resolved: "已恢复",
+    active: "处理中",
     refresh: "刷新", interval: "刷新间隔", manual: "手动", minutes: "分钟", loading: "正在获取动态…",
     updated: "更新于", unavailable: "刷新失败，请稍后重试。", offlineFeed: "云端动态暂不可用",
-    operational: "服务正常", degraded: "轻微波动", outage: "服务异常", offline: "离线缓存",
-    anthropic: "Claude 部分方案从首条消息起算 5 小时，周额度按账号指定时间重置。",
-    openai: "Codex 部分方案设有 5 小时和每周限额。ChatGPT 额度取决于模型和方案。",
-    google: "Gemini API 各项目的每日请求数在太平洋时间零点重置，其他产品规则不同。",
-    daily: "Gemini API · 每日 00:00 PT", estimate: "预测", active: "进行中", resolved: "已恢复",
-    all: "全部", global_reset: "全员重置", promo_boost: "翻倍加赠", incident_compensation: "故障补偿",
-    scheduled_reset: "周期重置", official_status: "官方状态", policy_update: "规则更新",
-    empty: "近期暂无动态，可查看上方的重置周期。", source: "来源 ↗", rules: "重置规则 ↗",
-    openFailed: "打开失败，重试", personal: "个人 Codex 额度", local: "本地预测",
-    missing: "本机未检测到已登录的 Codex CLI，仍可正常查看三家全局额度重置动态。",
-    localError: "个人 Codex 额度暂不可用，仍可正常查看三家全局额度重置动态。",
     remaining: "剩余", reset: "距重置", due: "已到重置时间", stale: "请刷新以确认可用次数",
     unknown: "未提供", noTime: "暂无重置时间", primary: "主要额度", secondary: "次要额度",
     credits: "重置次数", available: "可用", total: "总计", consumed: "已用", expired: "已过期",
@@ -91,26 +158,58 @@ const strings = {
     expires: "到期", limits: "其他额度"
   },
   "zh-TW": {
-    title: "AI 額度重設", forecast: "今日重設預告", events: "額度動態與服務事件",
+    title: "額外額度重設預告",
+    subtitle: "非例行額外重設 / 重設卡 / 限時加贈 / 故障補償",
+    forecast: "即將開始與進行中的額外重設預告",
+    events: "額外重設時間軸",
+    stats: "近 90 天額外重設統計",
+    calendar: "每月重設日曆",
+    prev: "上個月",
+    next: "下個月",
+    watch: "上游限額與容量異常觀察",
+    personal: "本機 Codex 一般額度與重設卡（輔助）",
+    none: "目前沒有新的官方額外重設預告",
+    official: "官方公告",
+    noHistory: "沒有符合條件的額外重設紀錄",
+    noIncidents: "暫無相關異常紀錄",
+    local: "本機推估",
+    source: "查看原文 ↗",
+    openFailed: "開啟失敗，重試",
+    all: "全部",
+    direct_reset: "全員自動重設",
+    auto: "自動重設",
+    reset_credit: "額外重設卡",
+    cards: "重設卡",
+    promo_boost: "限時加贈",
+    incident_compensation: "故障補償",
+    announced: "已預告",
+    rolling_out: "發放中",
+    confirmed: "已確認入帳",
+    official_exact: "官方精確",
+    official_window: "官方區間",
+    historical_estimate: "歷史推估",
+    scopeUnknown: "適用範圍待確認",
+    starts: "距開始",
+    ends: "距區間結束",
+    provider: "服務商",
+    type: "重設類型",
+    recent: "近 90 天總計",
+    automatic: "自動額外重設",
+    median: "歷史間隔中位數",
+    since: "距上次",
+    bonus: "本機 Codex 帳號偵測到 {n} 張可用額外重設卡",
+    missing: "暫無本機用量資料",
+    localError: "本機用量暫時無法使用",
+    resolved: "已恢復",
+    active: "處理中",
     refresh: "重新整理", interval: "更新間隔", manual: "手動", minutes: "分鐘", loading: "正在取得動態…",
     updated: "更新於", unavailable: "更新失敗，請稍後再試。", offlineFeed: "雲端動態暫時無法使用",
-    operational: "服務正常", degraded: "輕微波動", outage: "服務異常", offline: "離線快取",
-    anthropic: "Claude 部分方案從第一則訊息起算 5 小時，每週額度依帳號指定時間重設。",
-    openai: "Codex 部分方案設有 5 小時和每週上限。ChatGPT 額度取決於模型和方案。",
-    google: "Gemini API 各專案的每日請求數於太平洋時間午夜重設，其他產品規則不同。",
-    daily: "Gemini API · 每日 00:00 PT", estimate: "預測", active: "進行中", resolved: "已恢復",
-    all: "全部", global_reset: "全員重設", promo_boost: "加倍贈送", incident_compensation: "故障補償",
-    scheduled_reset: "週期重設", official_status: "官方狀態", policy_update: "規則更新",
-    empty: "近期暫無動態，可查看上方的重設週期。", source: "來源 ↗", rules: "重設規則 ↗",
-    openFailed: "開啟失敗，重試", personal: "個人 Codex 額度", local: "本機預測",
-    missing: "本機未偵測到已登入的 Codex CLI，仍可正常查看三家的整體額度重設動態。",
-    localError: "個人 Codex 額度暫時無法使用，仍可查看三家的整體額度重設動態。",
     remaining: "剩餘", reset: "距重設", due: "已到重設時間", stale: "請重新整理以確認可用次數",
     unknown: "未提供", noTime: "暫無重設時間", primary: "主要額度", secondary: "次要額度",
     credits: "重設次數", available: "可用", total: "總計", consumed: "已用", expired: "已過期",
     redeeming: "兌換中", redeemed: "已兌換", balance: "點數餘額", unlimited: "不限",
     expires: "到期", limits: "其他額度"
-  }
+  },
 };
 let t = strings.en;
 
@@ -129,15 +228,25 @@ function localize(lang) {
   $("forecast-title").textContent = t.forecast;
   $("events-title").textContent = t.events;
   $("personal-title").textContent = t.personal;
-  $("filters").setAttribute("aria-label", t.events);
-  $("filters").replaceChildren();
-  for (const [key, label] of Object.entries({all: t.all, ...vendors})) {
-    const chip = add($("filters"), "button", label);
-    chip.dataset.filter = key;
-    chip.addEventListener("click", () => {
-      selected = key;
-      timeline();
-    });
+  $("subtitle").textContent = Object.values(vendors).join(" · ") + "  ·  " + t.subtitle;
+  $("zone").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  for (const key of ["watch", "stats", "calendar"]) $(key + "-title").textContent = t[key];
+  for (const key of ["prev", "next"]) $(key).setAttribute("aria-label", t[key]);
+  const short = {direct_reset: t.auto, reset_credit: t.cards};
+  $("legend").replaceChildren();
+  for (const type of types) add($("legend"), "small", short[type] || t[type], "key " + type);
+  for (const group of ["filters", "types"]) {
+    const box = $(group);
+    box.setAttribute("aria-label", group === "filters" ? t.provider : t.type);
+    box.replaceChildren();
+    for (const key of ["all", ...(group === "filters" ? Object.keys(vendors) : types)]) {
+      const chip = add(box, "button", vendors[key] || short[key] || t[key]);
+      chip.dataset.filter = key;
+      chip.addEventListener("click", () => {
+        filters[group] = key;
+        timeline();
+      });
+    }
   }
 }
 
@@ -151,7 +260,7 @@ function add(parent, tag, text = "", className = "") {
 
 function timestamp(seconds) {
   return new Date(seconds * 1000).toLocaleString(locale, {
-    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+    year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
   });
 }
 
@@ -174,7 +283,7 @@ function tick() {
     const clock = [Math.floor(left / 3600) % 24, Math.floor(left / 60) % 60, left % 60]
       .map(n => String(n).padStart(2, "0")).join(":");
     const days = left >= 86400 ? duration(Math.floor(left / 86400) * 1440) + " " : "";
-    el.textContent = t.reset + " " + days + clock;
+    el.textContent = (el.dataset.prefix || t.reset) + " " + days + clock;
   }
   let changed = false;
   for (const row of creditSummary?.credits || []) {
@@ -212,6 +321,8 @@ function gauge(key, data) {
 
 function showCredits(summary, credits) {
   const box = $("credits");
+  $("bonus").hidden = !(dashboard.localCodex?.available && !summary?.stale && summary?.availableCount > 0);
+  $("bonus").textContent = $("bonus").hidden ? "" : t.bonus.replace("{n}", summary.availableCount);
   box.replaceChildren();
   $("available").textContent = summary?.stale ? t.stale : summary?.availableCount == null ? t.unknown :
     summary.availableCount + " " + t.available;
@@ -275,108 +386,177 @@ function localized(item, key) {
   return locale !== "en" && item[key + "Zh"] || item[key] || "";
 }
 
-function brand(box, key) {
-  const label = add(box, "span", vendors[key], "brand");
-  label.dataset.provider = key;
+function itemTime(item) {
+  return item.phase === "confirmed" ? item.occurredAt : item.windowStartAt || item.expectedAt || item.occurredAt;
+}
+
+function dateKey(date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("-");
+}
+
+function itemDay(item) {
+  return dateKey(new Date(itemTime(item) * 1000));
+}
+
+function showItem(box, item, now) {
+  const card = add(box, "article", "", now ? "hero" : "entry");
+  const head = add(card, "div", "", "row");
+  const tags = add(head, "div", "", "line");
+  add(tags, "b", vendors[item.provider]);
+  const scope = localized(item, "scope");
+  const label = item.resetType === "direct_reset" && (!scope || !item.scopeKnown) ? t.auto : t[item.resetType];
+  add(tags, "span", label, "badge " + item.resetType);
+  add(tags, "span", t[item.phase], "badge " + item.phase);
+  const start = item.windowStartAt || item.expectedAt;
+  if (now) {
+    const clock = add(head, "strong", "", "countdown");
+    clock.dataset.reset = start > now ? start : item.windowEndAt;
+    clock.dataset.prefix = start > now ? t.starts : t.ends;
+  }
+  add(card, "h3", item.origin === "file" ? t.local : localized(item, "title"));
+  const meta = add(card, "div", "", "line");
+  let when = timestamp(start || item.occurredAt);
+  if (item.windowEndAt && item.windowEndAt !== start) when += " – " + timestamp(item.windowEndAt);
+  add(meta, "span", when);
+  if (start && t[item.estimateBasis]) add(meta, "small", t[item.estimateBasis], "basis");
+  add(meta, "small", item.scopeKnown && scope ? scope : t.scopeUnknown);
+  const summary = localized(item, "summary");
+  if (summary) add(card, "p", summary);
+  const note = localized(item, "receiptNote");
+  if (note) add(card, "p", note, "note");
+  const byline = add(card, "div", "", "line byline");
+  const author = item.authorHandle;
+  const name = item.sourceLabel || (author === "@thsottiaux" ? "Tibo" : "");
+  if (author || name) add(byline, "small", name && author && author !== name ? name + " (" + author + ")" : author || name);
+  openSource(byline, item.sourceUrl);
 }
 
 function timeline() {
   const box = $("timeline");
   box.replaceChildren();
-  for (const chip of $("filters").children) {
-    chip.setAttribute("aria-pressed", String(chip.dataset.filter === selected));
+  for (const group of Object.keys(filters)) {
+    for (const chip of $(group).children) chip.setAttribute("aria-pressed", String(chip.dataset.filter === filters[group]));
   }
-  const events = dashboard.events || [];
-  for (const item of events) {
-    if (!Object.hasOwn(vendors, item.provider) || (selected !== "all" && selected !== item.provider)) continue;
-    const row = add(box, "div", "", "detail");
-    const meta = add(row, "div", "", "line");
-    brand(meta, item.provider);
-    add(meta, "span", t[item.kind], "badge");
-    if (item.status === "resolved") add(meta, "small", t.resolved);
-    add(meta, "small", timestamp(item.occurredAt));
-    openSource(meta, item.sourceUrl);
-    add(row, "h3", localized(item, "title"));
-    const summary = localized(item, "summary");
-    if (summary) add(row, "p", summary);
+  $("date-filter").hidden = !selectedDay;
+  $("date-filter").textContent = selectedDay + " ×";
+  const items = selectedDay ? [...upcoming, ...historyItems] : historyItems;
+  for (const item of items) {
+    if (selectedDay && selectedDay !== itemDay(item)) continue;
+    if (filters.filters !== "all" && filters.filters !== item.provider) continue;
+    if (filters.types !== "all" && filters.types !== item.resetType) continue;
+    showItem(box, item);
   }
-  if (!box.children.length) add(box, "p", t.empty, "detail");
+  if (!box.children.length) add(box, "p", t.noHistory, "empty");
 }
 
-// Keep manual mode accurate even across a Pacific daylight-saving transition.
-function nextMidnight(now) {
-  const hour = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Los_Angeles", hourCycle: "h23", hour: "2-digit"
-  });
-  let candidate = now - now % 86400 + 7 * 3600;
-  while (true) {
-    const at = hour.format(candidate * 1000) === "00" ? candidate : candidate + 3600;
-    if (at > now) return at;
-    candidate += 86400;
+function calendar() {
+  const box = $("calendar");
+  box.replaceChildren();
+  const year = month.getFullYear(), index = month.getMonth();
+  $("month").textContent = month.toLocaleDateString(locale, {year: "numeric", month: "long"});
+  const marks = new Map();
+  for (const item of [...upcoming, ...historyItems]) {
+    const key = itemDay(item);
+    if (!marks.has(key)) marks.set(key, new Set());
+    marks.get(key).add(item.resetType);
   }
+  for (let i = 0; i < 7; i++) {
+    const weekday = new Date(2024, 0, 1 + i);
+    add(box, "small", weekday.toLocaleDateString(locale, {weekday: "short"}));
+  }
+  for (let i = 0; i < (month.getDay() + 6) % 7; i++) add(box, "span");
+  const today = dateKey(new Date(Date.now()));
+  for (let d = 1; d <= new Date(year, index + 1, 0).getDate(); d++) {
+    const key = dateKey(new Date(year, index, d));
+    const button = add(box, "button", String(d));
+    button.dataset.day = key;
+    if (key === today) button.setAttribute("aria-current", "date");
+    button.setAttribute("aria-pressed", String(key === selectedDay));
+    const dots = add(button, "span", "", "dots");
+    const kinds = [...(marks.get(key) || [])];
+    for (const type of kinds) add(dots, "i", "", type);
+    button.setAttribute("aria-label", [key, ...kinds.map(type => t[type])].join(" · "));
+    button.addEventListener("click", () => {
+      selectedDay = selectedDay === key ? "" : key;
+      for (const node of box.children) {
+        if (node.dataset.day) node.setAttribute("aria-pressed", String(node.dataset.day === selectedDay));
+      }
+      timeline();
+    });
+  }
+}
+
+for (const [id, step] of [["prev", -1], ["next", 1], ["date-filter", 0]]) {
+  $(id).addEventListener("click", () => {
+    selectedDay = "";
+    month = new Date(month.getFullYear(), month.getMonth() + step, 1);
+    calendar();
+    timeline();
+  });
+}
+
+function showStats() {
+  const stats = dashboard.stats || {};
+  const box = $("stats");
+  box.replaceChildren();
+  const days = value => value == null ? "—" : new Intl.NumberFormat(locale,
+    {style: "unit", unit: "day", maximumFractionDigits: 2}).format(value);
+  const median = stats.total >= 3 && stats.medianIntervalDays != null;
+  const since = days(stats.daysSinceLast);
+  const values = [[t.recent, stats.total], [t.automatic, stats.directReset], [t.reset_credit, stats.resetCredit],
+    median ? [t.median, days(stats.medianIntervalDays)] : [t.since, since]];
+  for (const [label, value] of values) {
+    const cell = add(box, "div");
+    add(cell, "small", label);
+    add(cell, "strong", dashboard.cloudAvailable === false ? "—" : value ?? "—");
+  }
+  $("last").textContent = median ? t.since + " · " + since : "";
 }
 
 function showPublic(now) {
-  const {providers = {}, events = [], dailyForecast = []} = dashboard;
-  const google = providers.google?.nextResetAt;
-  const midnight = google > now ? google : nextMidnight(now);
-  nextChange = midnight;
-  const forecasts = dailyForecast.filter(item => item.origin !== "daily" && Object.hasOwn(vendors, item.provider));
-  forecasts.push({origin: "daily", provider: "google", expectedAt: midnight, sourceUrl: providers.google?.sourceUrl});
-  forecasts.sort((a, b) => (a.expectedAt || now) - (b.expectedAt || now));
-  $("forecast").replaceChildren();
-  for (const item of forecasts) {
-    const at = item.expectedAt;
-    if (item.expiresAt && item.expiresAt <= now) continue;
-    if (at && at <= now && !(item.status === "active" && item.expiresAt)) continue;
-    if (item.expiresAt) nextChange = Math.min(nextChange, item.expiresAt);
-    const row = add($("forecast"), "div", "", "row");
+  const box = $("forecast");
+  box.replaceChildren();
+  upcoming = [];
+  historyItems = (dashboard.events || []).filter(item => types.includes(item.resetType));
+  const tomorrow = new Date(now * 1000);
+  tomorrow.setHours(24, 0, 0, 0);
+  nextChange = tomorrow.getTime() / 1000;
+  for (const item of dashboard.forecasts || dashboard.dailyForecast || []) {
+    if (!types.includes(item.resetType) || item.kind === "scheduled_reset") continue;
+    const start = item.windowStartAt || item.expectedAt;
+    const deadline = Math.min(item.expiresAt ?? Infinity, item.windowEndAt || start);
+    if (item.phase === "confirmed" || item.status === "completed") {
+      historyItems.push({...item, phase: "confirmed"});
+    } else if (deadline <= now || item.expired || item.phase === "expired") {
+      if (item.origin !== "file") historyItems.push({...item, phase: "expired"});
+    } else if (start && ["announced", "rolling_out"].includes(item.phase)) {
+      nextChange = Math.min(nextChange, start > now ? start : deadline, deadline);
+      upcoming.push(item);
+      showItem(box, item, now);
+    }
+  }
+  if (!upcoming.length) {
+    const empty = add(box, "div", "", "empty");
+    add(empty, "b", dashboard.cloudAvailable === false ? t.offlineFeed : t.none);
+    add(empty, "p", "@thsottiaux · @ajambrosino · " + t.official);
+  }
+  historyItems.sort((a, b) => itemTime(b) - itemTime(a));
+  showStats();
+  calendar();
+  timeline();
+  const incidents = $("incidents");
+  incidents.replaceChildren();
+  for (const item of dashboard.incidents || []) {
+    const row = add(incidents, "div", "", "detail");
     const info = add(row, "div", "", "line");
-    brand(info, item.provider);
-    let title = localized(item, "title");
-    if (item.origin === "daily") title = t.daily;
-    if (item.origin === "personal") title = "Codex · " + duration(item.windowDurationMins, t[item.window]);
-    if (item.origin === "file") title = t.local;
-    if (item.origin === "cloud") {
-      const estimate = ["official", "scheduled"].includes(item.confidence) ? "" : " · " + t.estimate;
-      add(info, "span", t[item.kind] + estimate, "badge");
-    }
-    add(info, "b", title);
-    if (at > now) {
-      nextChange = Math.min(nextChange, at);
-      add(info, "small", timestamp(at));
-      add(row, "span", "", "countdown").dataset.reset = at;
-    } else add(row, "span", t.active, "badge");
+    add(info, "b", vendors[item.provider]);
+    add(info, "small", timestamp(item.occurredAt));
+    add(info, "small", ["resolved", "postmortem"].includes(item.status) ? t.resolved : t.active);
     openSource(info, item.sourceUrl);
+    add(row, "h3", item.title);
+    if (item.summary) add(row, "p", item.summary);
   }
-  $("providers").replaceChildren();
-  for (const key of Object.keys(vendors)) {
-    const item = providers[key] || {};
-    const card = add($("providers"), "article");
-    card.dataset.provider = key;
-    const head = add(card, "div", "", "row");
-    brand(head, key);
-    const state = item.status || "offline";
-    add(head, "span", !dashboard.checkedAt && busy ? t.loading : t[state], "badge " + state);
-    add(card, "p", products[key]);
-    const cadence = locale === "en" ? item.resetCadence : locale === "zh-CN" ? item.resetCadenceZh : "";
-    add(card, "div", cadence || t[key], "cadence");
-    if (key === "google") add(card, "div", "", "countdown").dataset.reset = midnight;
-    if (key === "openai" && dashboard.localCodex?.available) {
-      for (const window of ["primary", "secondary"]) {
-        const quota = dashboard.localCodex[window];
-        if (!quota?.resetsAt) continue;
-        const line = add(card, "div", "", "line");
-        add(line, "small", duration(quota.windowDurationMins, t[window]));
-        add(line, "small", "", "countdown").dataset.reset = quota.resetsAt;
-      }
-    }
-    const headline = events.find(event => event.provider === key);
-    if (headline) add(card, "p", localized(headline, "title"), "headline");
-    const links = add(card, "div", "", "line");
-    openSource(links, item.sourceUrl, t.rules);
-    openSource(links, item.statusUrl, t.official_status + " ↗");
-  }
+  if (!incidents.children.length) add(incidents, "p", t.noIncidents, "detail");
 }
 
 function render(data) {
@@ -384,7 +564,7 @@ function render(data) {
   const stamp = data.checkedAt ? t.updated + " " + timestamp(data.checkedAt) : t.unavailable;
   $("status").textContent = stamp + (data.cloudAvailable === false ? " · " + t.offlineFeed : "");
   showPublic(Math.floor(Date.now() / 1000));
-  timeline();
+  $("bonus").hidden = true;
   const local = data.localCodex;
   const main = local ? (local.available ? local : null) : data.rateLimits;
   $("usage").hidden = !main;
@@ -417,8 +597,7 @@ async function refresh(force = false) {
       applyTheme(init.theme);
       if (init.locale) localize(init.locale);
       $("status").textContent = t.loading;
-      showPublic(Math.floor(Date.now() / 1000));
-      tick();
+
       if ([0, 300, 900, 1800].includes(init.state?.interval)) $("interval").value = String(init.state.interval);
       initialized = true;
       if (document.hidden || !visible) {
@@ -430,7 +609,7 @@ async function refresh(force = false) {
     render(result.structuredContent || JSON.parse(result.content[0].text));
   } catch {
     $("status").textContent = t.unavailable;
-    if (!dashboard.checkedAt) nextChange = 0;
+    if (!dashboard.checkedAt) $("forecast").textContent = t.offlineFeed;
   } finally {
     busy = $("refresh").disabled = false;
     schedule();

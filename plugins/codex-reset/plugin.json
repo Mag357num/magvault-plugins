@@ -1,8 +1,8 @@
 {
   "name": "codex-reset",
-  "displayName": "AI Quota Reset",
-  "version": "0.2.0",
-  "description": "Track Anthropic, OpenAI and Google quota resets, service status, daily forecasts and local Codex usage.",
+  "displayName": "Bonus Quota Reset Forecast",
+  "version": "0.3.0",
+  "description": "Track bonus quota resets, reset credits, temporary boosts and outage compensation from OpenAI, Anthropic and Google.",
   "icon": "icon.svg",
   "engines": { "cage": ">=0.2.1" },
   "kind": "guest",
@@ -15,7 +15,7 @@
     "views": [
       {
         "id": "dashboard",
-        "title": "AI Quota Reset",
+        "title": "Bonus Quota Reset Forecast",
         "icon": "icon.svg",
         "entry": "view/index.html",
         "server": "limits",
@@ -35,7 +35,10 @@
           "https://cloud.google.com/*",
           "https://support.google.com/*",
           "https://blog.google/*",
-          "https://antigravity.google/*"
+          "https://antigravity.google/*",
+          "https://x.com/*",
+          "https://twitter.com/*",
+          "https://github.com/*"
         ]
       }
     ]

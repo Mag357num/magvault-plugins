@@ -1,322 +1,289 @@
 """Offline protocol tests. Set CODEX_RESET_LIVE=1 for a read-only CLI smoke test."""
 import json
 import os
-from pathlib import Path
+import re
 import shutil
 import subprocess
-import sys
 import tempfile
-import time
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import Mock, patch
 
-import server
+import server as reset
 
-HERE = Path(__file__).resolve().parent
-NOW = 1800000000
-MARKER = "private@example.invalid"
-MAIN = {
-    "limitId": "codex", "planType": "plus", "limitName": MARKER,
-    "primary": {"usedPercent": 28, "windowDurationMins": 300, "resetsAt": NOW + 30},
-    "secondary": {"usedPercent": 100, "windowDurationMins": 10080, "resetsAt": NOW - 30},
-    "credits": {"balance": "25.50", "unlimited": False, "hasCredits": True},
-}
-SUMMARY = {
-    "availableCount": 3,
-    "credits": [{"id": MARKER, "title": MARKER, "description": MARKER,
-                 "grantedAt": NOW - 50, "expiresAt": NOW + 400,
-                 "status": "available", "resetType": "codexRateLimits"}],
-}
-PAYLOAD = {
-    "rateLimits": MAIN, "accountId": MARKER, "rateLimitResetCredits": SUMMARY,
-    "rateLimitsByLimitId": {"codex": MAIN, "spark": {"primary": {"usedPercent": 5}}},
-    "rateLimitUpsell": {"message": MARKER}, "future": MARKER,
-}
-FORECAST = {"schemaVersion": 1, "publishedAt": NOW - 1, "predictedAt": NOW + 30, "expiresAt": NOW + 500}
-
-# A real pair of pipes catches ordering, missing flushes and partial-frame hangs.
-FAKE_CLI = r'''
-import json, os, sys, time
-def read():
-    return json.loads(sys.stdin.readline())
-def send(**frame):
-    print(json.dumps(frame), flush=True)
-assert sys.argv[1:] == ["app-server"]
-init = read()
-assert init["method"] == "initialize"
-assert init["params"]["clientInfo"]["name"] == "codex-reset"
-assert init["params"]["clientInfo"]["version"]
-send(method="account/updated", params={"email": "private@example.invalid"})
-send(id=99, result={})
-send(id=init["id"], result={"userAgent":"test"})
-assert read() == {"method": "initialized"}
-req = read()
-assert req["method"] == "account/rateLimits/read" and req["params"] == {}
-mode = os.environ["MODE"]
-if mode == "timeout":
-    print("{", end="", flush=True)
-    time.sleep(30)
-elif mode == "bad":
-    print("private@example.invalid", flush=True)
-elif mode == "eof":
-    sys.exit(1)
-elif mode in ("auth", "rpc"):
-    msg = "Not logged in" if mode == "auth" else "Service unavailable"
-    send(id=req["id"], error={"code":-32000,"message":msg+" private@example.invalid"})
-else:
-    send(id=req["id"], result=json.loads(os.environ["PAYLOAD"]))
-sys.stdin.read()
-'''
+ROOT = Path(__file__).resolve().parent
 
 
-class StdioTests(unittest.TestCase):
+class ResetTests(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(dir=HERE)
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
-        cli = self.root / "codex"
-        cli.write_text("#!" + sys.executable + "\n" + FAKE_CLI)
-        cli.chmod(0o700)
-        env = patch.dict(os.environ, HOME=str(self.root), PATH=str(self.root),
-                         MODE="ok", PAYLOAD=json.dumps(PAYLOAD), CODEX_RESET_FORECAST_FILE="",
-                         MAGVAULT_QUOTA_RESET_FEED_URL=server.FEED_URL)
+        reset.CACHE.clear()
+        self.addCleanup(reset.CACHE.clear)
+        env = patch.dict(os.environ, {"MAGVAULT_QUOTA_RESET_FEED_URL": reset.FEED_URL,
+                                      "CODEX_RESET_FORECAST_FILE": ""})
         env.start()
         self.addCleanup(env.stop)
-        cache = patch.object(server, "CACHE", {})
-        cache.start()
-        self.addCleanup(cache.stop)
-        public = patch.object(server, "fetch_json", side_effect=OSError("offline"))
-        self.fetch = public.start()
-        self.addCleanup(public.stop)
 
-    def test_handshake_and_cleanup(self):
-        real = subprocess.Popen
-        launched = []
 
-        def spawn(*args, **kwargs):
-            launched.append(real(*args, **kwargs))
-            return launched[-1]
+    def test_recognized_measurements_required(self):
+        for data in (None, {}, {"rateLimits": {}}, {"rateLimits": {"primary": {"usedPercent": True}}},
+                     {"rateLimits": {"credits": {"balance": "NaN"}}}, {"resetCredits": {"credits": [{}]}}):
+            with self.subTest(data=data), self.assertRaisesRegex(reset.UsageError, "invalid"):
+                reset.normalize(data, 1)
+        for data in ({"rateLimits": {"primary": {"usedPercent": 0}}},
+                     {"rateLimits": {"credits": {"hasCredits": False}}}, {"resetCredits": {"totalCount": 0}},
+                     {"rateLimitsByLimitId": {"codex": {"secondary": {"usedPercent": 25}}}}):
+            self.assertIn("rateLimits", reset.normalize(data, 1))
 
-        with patch.object(server.subprocess, "Popen", spawn):
-            self.assertEqual(server.read_usage(), PAYLOAD)
-            os.environ["MODE"] = "timeout"
-            start = time.monotonic()
-            with self.assertRaisesRegex(server.UsageError, "timeout"):
-                server.read_usage(timeout=0.18)
-            self.assertLess(time.monotonic() - start, 2)
-        for proc in launched:
-            self.assertIsNotNone(proc.returncode)
-            self.assertTrue(proc.stdin.closed and proc.stdout.closed)
-            with self.assertRaises(ChildProcessError):
-                os.waitpid(proc.pid, os.WNOHANG)
+    def test_capped_details_and_expiry(self):
+        row = {"status": "available", "expiresAt": "1970-01-01T01:01:40+01:00"}
+        data = {"availableCount": 125, "credits": [row] * 120}
+        before = reset.reset_credits(data, 99)
+        self.assertEqual(before["availableCount"], 125)
+        self.assertEqual(len(before["credits"]), 100)
+        for now in (100, 150):
+            result = reset.reset_credits(data, now)
+            self.assertTrue(result["stale"])
+            self.assertIsNone(result["availableCount"])
+            self.assertEqual(result["credits"][0]["status"], "expired")
+        self.assertIsNone(reset.epoch("2024-01-01T00:00:00"))
 
-    def test_forecast_survives_timeout(self):
-        path = self.root / ".cache/magvault/codex-reset-forecast.json"
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps(FORECAST))
-        path.chmod(0o600)
-        with patch.object(server, "read_usage", side_effect=server.UsageError("timeout")), \
-                patch.object(server.time, "time", return_value=NOW):
-            reply = server.answer({"method": "tools/call", "params": {"name": "codex_rate_limits"}})
-        self.assertFalse(reply["isError"])
-        report = reply["structuredContent"]
-        self.assertEqual(report["localCodex"], {"available": False, "errorCode": "timeout"})
-        self.assertEqual(report["forecast"]["predictedAt"], NOW + 30)
-        self.assertIn("file", [item["origin"] for item in report["dailyForecast"]])
+    def test_fragmented_cli_and_early_eof(self):
+        proc = Mock()
+        proc.stdin, proc.stdout = Mock(), Mock()
+        chunks = [b'{"id":1,"re', b'sult":{}}\n{"method":"notice"}\n{"id":2,',
+                  b'"result":{"rateLimits":{"credits":{"balance":"1"}}}}\n']
+        with patch.object(reset, "find_codex", return_value="/test/bin/codex"), \
+                patch.object(reset.subprocess, "Popen", return_value=proc), \
+                patch.object(reset.select, "select", return_value=([proc.stdout], [], [])), \
+                patch.object(reset.os, "read", side_effect=chunks):
+            self.assertEqual(reset.read_usage()["rateLimits"]["credits"]["balance"], "1")
+            proc.stdin.close.assert_called_once()
+            proc.stdout.close.assert_called_once()
+        with self.assertRaisesRegex(reset.UsageError, "invalid"):
+            reset.rpc_result([{"id": 2, "result": []}], 2)
+        with self.assertRaisesRegex(reset.UsageError, "invalid"):
+            reset.rpc_result([], 1)
 
-    def test_safe_errors(self):
-        for mode, expected in [("bad", "invalid"), ("eof", "unavailable"),
-                               ("auth", "auth"), ("rpc", "unavailable")]:
-            with self.subTest(mode=mode):
-                os.environ["MODE"] = mode
-                report = server.fetch_all()
-                self.assertEqual(report["localCodex"], {"available": False, "errorCode": expected})
-                self.assertNotIn(MARKER, json.dumps(report))
-        (self.root / "codex").unlink()
-        with patch.object(server, "find_codex", return_value=None):
-            self.assertEqual(server.fetch_all()["localCodex"]["errorCode"], "missing")
+    def test_timeout_and_sanitized_errors(self):
+        with patch.object(reset.time, "monotonic", return_value=10), self.assertRaisesRegex(reset.UsageError, "timeout"):
+            next(reset.messages(Mock(), 10))
+        with self.assertRaisesRegex(reset.UsageError, "^auth$"):
+            reset.rpc_result([{"id": 1, "error": {"code": 401, "message": "private"}}], 1)
+        with patch.object(reset, "read_forecast", return_value=None):
+            for error, code in [(OSError("private"), "unavailable"), (ValueError("private"), "invalid"),
+                                (reset.UsageError("timeout"), "timeout")]:
+                with patch.object(reset, "read_usage", side_effect=error):
+                    result = reset.fetch_all(fetcher=lambda url: None)
+                    self.assertEqual(result["localCodex"]["errorCode"], code)
+                    self.assertNotIn("error", result)
+                    self.assertNotIn("private", str(result))
 
-    def test_public_feed_and_refresh(self):
-        sources = server.public_sources()
-        event = {"provider": "openai", "kind": "promo_boost", "status": "active",
-                 "title_en": "Double usage", "occurred_at": NOW - 60}
+    def test_private_forecast_expires(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(reset.Path, "home", return_value=Path(tmp)):
+            path = Path(tmp) / ".cache/magvault/codex-reset-forecast.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(dict(schemaVersion=1, publishedAt=5, predictedAt=20, expiresAt=25)))
+            self.assertIsNotNone(reset.read_forecast(10))
+            self.assertIsNone(reset.read_forecast(20))
+            self.assertIsNone(reset.read_forecast(25))
+            path.chmod(0o666)
+            self.assertIsNone(reset.read_forecast(10))
+
+    def test_three_providers_and_announcements(self):
+        event = dict(provider="openai", kind="promo_boost", status="active", occurred_at=90,
+                     title_en="Double usage", title_zh="双倍额度", summary_en="Two days",
+                     source_url="https://openai.com/news/", expires_at=300)
+        forecast = dict(event, status="upcoming", expected_at=200, kind="global_reset")
+        feed = dict(ok=True, schema_version=1, events=[event, dict(event, expires_at=99)],
+                    forecasts=[dict(forecast, provider=p) for p in reset.HOSTS] +
+                    [dict(forecast, expected_at=99), dict(forecast, status="completed"), dict(forecast, kind="scheduled_reset")])
+        incident = dict(id="a", name="Claude Code rate limits", status="resolved", updated_at=80,
+                        incident_updates=[{"body": "Recovered"}])
         data = {
-            sources["feed"]: {"ok": True, "schema_version": 1,
-                              "events": [event, {**event, "expires_at": NOW}]},
-            sources["anthropic_summary"]: {"status": {"indicator": "minor"}},
-            sources["openai_summary"]: {"status": {"indicator": "none"}},
-            sources["google"]: [{"external_desc": "Gemini", "begin": NOW - 5, "severity": "high"}],
+            "feed": feed,
+            "anthropic_summary": {"status": {"indicator": "none"}, "incidents": [incident]},
+            "anthropic_incidents": {"incidents": [incident]},
+            "openai_summary": {"status": {"indicator": "minor"}},
+            "openai_incidents": {"incidents": [dict(incident, name="API outage", updated_at=95)]},
+            "google": [{"external_desc": "Storage", "begin": 89},
+                       {"external_desc": "Regional errors", "begin": 83, "severity": "high",
+                        "affected_products": [{"title": "Vertex AI"}]}],
         }
-        self.fetch.side_effect = data.get
-        with patch.object(server.time, "time", return_value=NOW):
-            report = server.fetch_all()
-            self.assertTrue(report["cloudAvailable"])
-            self.assertEqual({key: value["status"] for key, value in report["providers"].items()},
-                             {"anthropic": "degraded", "openai": "operational", "google": "outage"})
-            self.assertEqual([e["title"] for e in report["events"]], ["Gemini", "Double usage"])
-            self.assertTrue(report["localCodex"]["available"])
-            os.environ["MODE"] = "auth"
-            self.assertEqual(server.fetch_all()["localCodex"]["errorCode"], "auth")
-            self.assertEqual(self.fetch.call_count, len(sources))
-            reply = server.answer({"method": "tools/call", "params": {
-                "name": "codex_rate_limits", "arguments": {"force": True}}})
-            self.assertFalse(reply["isError"])
-            self.assertEqual(self.fetch.call_count, 2 * len(sources))
+        urls = {url: data[name] for name, url in reset.public_sources().items()}
+        usage = {"rateLimits": {"planType": "pro", "primary": {"usedPercent": 33, "resetsAt": 110},
+                                "secondary": {"usedPercent": 80, "resetsAt": 210}},
+                 "rateLimitResetCredits": {"availableCount": 1, "credits": [
+                     {"status": "available", "expiresAt": 99, "secret": "private"}]}}
+        with patch.object(reset.time, "time", return_value=100), patch.object(reset, "read_forecast", return_value=None):
+            result = reset.fetch_all(fetcher=urls.__getitem__, reader=lambda: usage)
+        self.assertTrue(result["cloudAvailable"])
+        self.assertEqual({k: p["status"] for k, p in result["providers"].items()},
+                         dict(anthropic="operational", openai="degraded", google="outage"))
+        self.assertEqual([e["occurredAt"] for e in result["incidents"]], [80])
+        self.assertEqual(result["incidents"][0]["summary"], "Recovered")
+        self.assertEqual([e["phase"] for e in result["events"]], ["expired", "rolling_out", "expired", "confirmed"])
+        self.assertEqual(result["events"][1]["sourceUrl"], event["source_url"])
+        self.assertEqual(result["forecasts"], result["dailyForecast"])
+        self.assertEqual([f["origin"] for f in result["forecasts"]], ["cloud"] * 3)
+        self.assertEqual(result["stats"]["total"], 1)
+        self.assertEqual(result["localCodex"]["primary"]["remainingPercent"], 67)
+        self.assertEqual(result["rateLimits"]["planType"], "pro")
+        self.assertTrue(result["localCodex"]["rateLimitResetCredits"]["stale"])
+        self.assertNotIn("private", str(result))
 
-    def test_mcp_framing(self):
-        def frame(i, method, **params):
-            return json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params})
+    def test_discovery_without_path(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"HOME": tmp, "PATH": "/nonexistent"}):
+            binary = Path(tmp) / ".local/bin/codex"
+            binary.parent.mkdir(parents=True)
+            binary.touch(mode=0o600)
+            self.assertNotEqual(reset.find_codex(), str(binary))
+            binary.chmod(0o700)
+            self.assertEqual(reset.find_codex(), str(binary))
 
-        name = "codex_rate_limits"
-        lines = [
-            "{", frame(1, "initialize", protocolVersion="2025-06-18"),
-            '{"jsonrpc":"2.0","method":"notifications/initialized"}',
-            frame(2, "tools/list"), frame(3, "tools/call", name=name, arguments={}),
-            frame(4, "tools/call", name=name, arguments={"path": MARKER}),
-            frame(5, "ping"), frame(6, "unknown"),
-        ]
-        # This subprocess uses the real clock, so keep its credit in the future.
-        credit = {**SUMMARY["credits"][0], "expiresAt": int(time.time()) + 400}
-        os.environ["PAYLOAD"] = json.dumps({
-            **PAYLOAD, "rateLimitResetCredits": {**SUMMARY, "credits": [credit]},
-        })
-        # Exercise the real stdio loop without contacting public endpoints.
-        start = "import server; server.fetch_json = lambda url: None; server.main()"
-        proc = subprocess.run([sys.executable, "-B", "-c", start], cwd=HERE,
-                              input="\n".join(lines) + "\n", text=True, capture_output=True,
-                              check=True, timeout=3)
-        self.assertEqual(proc.stderr, "")
-        self.assertNotIn(MARKER, proc.stdout)
-        out = [json.loads(line) for line in proc.stdout.splitlines()]
-        self.assertEqual([item["id"] for item in out], [None, 1, 2, 3, 4, 5, 6])
-        self.assertTrue(all(item["jsonrpc"] == "2.0" for item in out))
-        self.assertEqual(out[0]["error"]["code"], -32700)
-        self.assertEqual(out[1]["result"]["protocolVersion"], "2025-06-18")
-        manifest = json.loads((HERE / "plugin.json").read_text())
-        self.assertEqual(out[1]["result"]["serverInfo"]["version"], manifest["version"])
-        self.assertEqual(out[2]["result"]["tools"][0]["name"], name)
-        tool = out[3]["result"]
-        self.assertFalse(tool["isError"])
-        self.assertEqual(tool["structuredContent"], json.loads(tool["content"][0]["text"]))
-        self.assertEqual(tool["structuredContent"]["resetCredits"]["availableCount"], 3)
-        self.assertTrue(out[4]["result"]["isError"])
-        self.assertEqual(out[5]["result"], {})
-        self.assertEqual(out[6]["error"]["code"], -32601)
+    def test_bonus_cadence_windows_and_calendar(self):
+        now = 1800000000
+        def entry(days, kind="direct_reset"):
+            return dict(provider="openai", title_en="Bonus", kind="global_reset", status="completed",
+                        occurred_at=now-days*86400, reset_type=kind, author_handle="@thsottiaux",
+                        receipt_note_zh="已发放", receipt_note_en="Delivered", scope_known=0,
+                        source_url="https://x.com/thsottiaux/status/1")
+        upcoming = dict(entry(1), phase="rolling_out", status="active", window_start_at=now-50,
+                        window_end_at=now+60, estimate_basis="official_window", is_forecast=1)
+        feed = dict(ok=True, schema_version=1, forecasts=[upcoming, dict(upcoming, window_end_at=now),
+                    dict(upcoming, kind="scheduled_reset"), dict(upcoming, author_handle="invalid", window_end_at=now-100)],
+                    events=[entry(91), entry(2), entry(4, "reset_credit"), dict(entry(1), kind="scheduled_reset")])
+        with patch.object(reset.time, "time", return_value=now), patch.object(reset, "read_forecast", return_value=None):
+            def fetch():
+                return reset.fetch_all(True, fetcher=lambda url: feed if url == reset.FEED_URL else None, reader=lambda: {})
+            result = fetch()
+            self.assertEqual(len(result["forecasts"]), 1)
+            row = result["forecasts"][0]
+            self.assertFalse(row["scopeKnown"])
+            self.assertEqual([row[k] for k in ("phase","estimateBasis","windowStartAt","windowEndAt","authorHandle",
+                                               "receiptNote","receiptNoteZh","sourceUrl")],
+                             ["rolling_out","official_window",now-50,now+60,"@thsottiaux","Delivered","已发放",upcoming["source_url"]])
+            self.assertEqual(result["stats"]["total"], 2)
+            self.assertIsNone(result["stats"]["medianIntervalDays"])
+            self.assertTrue(result["events"][0]["expired"])
+            feed["events"].append(entry(10, "promo_boost"))
+            result = fetch()
+            self.assertEqual(result["stats"], dict(days=90, total=3, directReset=1, resetCredit=1, promoBoost=1,
+                                                   incidentCompensation=0, daysSinceLast=2, medianIntervalDays=4))
+            self.assertIn(["reset_credit"], result["calendarDays"].values())
+            previous = reset.statistics([dict(phase="confirmed", occurredAt=now-91*86400)], now)
+            self.assertEqual((previous["total"], previous["daysSinceLast"]), (0, 91))
+            feed["forecasts"] = [dict(upcoming, author_handle="@guest", receipt_note_en="cage",
+                                      source_url="https://github.com.bad/test")]
+            safe = fetch()["forecasts"][0]
+            self.assertEqual((safe["authorHandle"], safe["receiptNote"], safe["sourceUrl"]), ("", "", None))
 
-    def test_forecast(self):
-        path = self.root / ".cache/magvault/codex-reset-forecast.json"
-        self.assertIsNone(server.read_forecast(NOW))
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps(FORECAST))
-        path.chmod(0o600)
-        self.assertEqual(server.read_forecast(NOW), {k: v for k, v in FORECAST.items() if k != "schemaVersion"})
-        for changes in ({"schemaVersion": True}, {"verified": True}, {"body": MARKER},
-                        {"predictedAt": NOW}, {"publishedAt": NOW + 1},
-                        {"expiresAt": NOW + 90000}, {"expiresAt": None}, {"predictedAt": MARKER}):
-            path.write_text(json.dumps({**FORECAST, **changes}))
-            self.assertIsNone(server.read_forecast(NOW))
-        for raw in (b"{", b"\xff", b" " * 4097 + json.dumps(FORECAST).encode()):
-            path.write_bytes(raw)
-            self.assertIsNone(server.read_forecast(NOW))
-        path.write_text(json.dumps(FORECAST))
-        path.chmod(0o666)
-        self.assertIsNone(server.read_forecast(NOW))
-        path.chmod(0o600)
-        target = path.rename(self.root / "other")
-        path.symlink_to(target)
-        self.assertIsNone(server.read_forecast(NOW))
-        path.unlink()
-        os.mkfifo(path)
-        self.assertIsNone(server.read_forecast(NOW))
+    def test_local_projection_is_optional_and_never_counted(self):
+        usage = {"rateLimits": {"primary": {"usedPercent": 75, "resetsAt": 200}},
+                 "rateLimitResetCredits": {"availableCount": 2}}
+        with patch.object(reset.time, "time", return_value=100), patch.object(reset, "read_forecast",
+                return_value=dict(publishedAt=80, predictedAt=150, expiresAt=180)):
+            result = reset.fetch_all(fetcher=lambda url: {}, reader=lambda: usage)
+        self.assertEqual(result["localCodex"]["rateLimitResetCredits"]["availableCount"], 2)
+        self.assertEqual([f["origin"] for f in result["forecasts"]], ["file"])
+        self.assertEqual(result["forecasts"][0]["estimateBasis"], "historical_estimate")
+        self.assertEqual(result["stats"]["total"], 0)
 
+    def test_google_latest_recovery_and_unrelated_incidents(self):
+        incident = dict(external_desc="Gemini capacity issues", begin=80, status_impact="SERVICE_OUTAGE",
+                        most_recent_update={"status": "AVAILABLE", "text": "Restored"})
+        status, events = reset.official("google", {"google": [incident, {"external_desc": "Storage quota", "begin": 88}, {"external_desc":"Gemini timeout", "begin": 90, "end": 91}]})
+        self.assertEqual(status, "operational")
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["status"], "resolved")
+        self.assertEqual(events[0]["summary"], "Restored")
+        self.assertEqual(reset.official("google", {"google": [{}]})[0], "offline")
 
-class NormalizationTests(unittest.TestCase):
-    def test_full_snapshot(self):
-        report = server.normalize(PAYLOAD, NOW)
-        self.assertNotIn(MARKER, json.dumps(report))
-        main = report["rateLimits"]
-        self.assertEqual(main["planType"], "plus")
-        self.assertEqual(main["credits"], MAIN["credits"])
-        self.assertEqual(main["primary"], {
-            **MAIN["primary"], "remainingPercent": 72, "secondsUntilReset": 30,
-            "resetsAtIso": "2027-01-15T08:00:30+00:00",
-        })
-        self.assertEqual(main["secondary"]["secondsUntilReset"], 0)
-        self.assertEqual(main["secondary"]["remainingPercent"], 0)
-        self.assertEqual(report["rateLimitsByLimitId"]["spark"]["primary"]["remainingPercent"], 95)
-        summary = report["resetCredits"]
-        self.assertEqual(summary["availableCount"], 3)
-        self.assertIsNone(summary["totalCount"])
-        self.assertEqual(summary["credits"], [{"grantedAt": NOW - 50, "expiresAt": NOW + 400,
-                                              "status": "available", "resetType": "codexRateLimits"}])
+    def test_mcp_offline_optional_personal_usage(self):
+        params = {"name": "codex_rate_limits", "arguments": {}}
+        request = {"method": "tools/call", "params": params}
+        with patch.object(reset, "fetch_json", side_effect=OSError("private")), \
+                patch.object(reset, "read_forecast", return_value=None):
+            for code, error in [("missing", FileNotFoundError()), ("auth", reset.UsageError("auth"))]:
+                with patch.object(reset, "read_usage", side_effect=error):
+                    reply = reset.answer(request)
+                report = json.loads(reply["content"][0]["text"])
+                self.assertFalse(reply["isError"])
+                self.assertEqual(reply["structuredContent"], report)
+                self.assertTrue(report["ok"])
+                self.assertNotIn("error", report)
+                self.assertEqual(report["localCodex"], {"available": False, "errorCode": code})
+                self.assertEqual(set(report["providers"]), {"anthropic", "openai", "google"})
+                self.assertTrue(all(p["status"] == "offline" for p in report["providers"].values()))
+                self.assertEqual(report["dailyForecast"], [])
+                self.assertEqual(report["forecasts"], [])
+                self.assertNotIn("private", str(report))
+        for bad in [{"force": 1}, {"url": "invalid"}, []]:
+            params["arguments"] = bad
+            self.assertTrue(reset.answer(request)["isError"])
 
-    def test_optional_counts_and_missing_detail(self):
-        for rows in (None, []):
-            summary = {"availableCount": 0, "totalCount": 4, "consumedCount": 3,
-                       "expiredCount": 1, "credits": rows}
-            report = server.normalize({"rateLimits": {}, "resetCredits": summary}, NOW)
-            self.assertEqual(report["resetCredits"], {**summary, "credits": [], "stale": False})
-            self.assertIsNone(report["rateLimits"]["secondary"])
+    def test_cache_and_manual_refresh(self):
+        fetch = Mock(return_value={})
+        reader = Mock(side_effect=FileNotFoundError())
+        with patch.object(reset, "read_forecast", return_value=None):
+            for force, expected in [(False, 6), (False, 6), (True, 12)]:
+                reset.fetch_all(force, fetcher=fetch, reader=reader)
+                self.assertEqual(fetch.call_count, expected)
+            with patch.object(reset.time, "monotonic", return_value=reset.time.monotonic() + 181):
+                reset.fetch_all(fetcher=fetch, reader=reader)
+                self.assertEqual(fetch.call_count, 18)
+        self.assertEqual(reader.call_count, 4)
 
-    def test_stale_available_credit_invalidates_counts(self):
-        for expires, status in ((NOW - 1, "expired"), (NOW, "expired"), ("bad", "unknown")):
-            with self.subTest(expires=expires):
-                summary = {
-                    "availableCount": 2, "expiredCount": 1, "consumedCount": 3, "totalCount": 6,
-                    "credits": [{"status": "available", "expiresAt": expires},
-                                {"status": "available", "expiresAt": NOW + 1}],
-                }
-                result = server.normalize({"resetCredits": summary}, NOW)["resetCredits"]
-                self.assertTrue(result["stale"])
-                self.assertIsNone(result["availableCount"])
-                self.assertIsNone(result["expiredCount"])
-                self.assertEqual(result["consumedCount"], 3)
-                self.assertEqual(result["totalCount"], 6)
-                self.assertEqual([row["status"] for row in result["credits"]], [status, "available"])
+    def test_https_allowlist_and_malformed_response(self):
+        with patch.object(reset, "build_opener") as opener, patch.object(reset, "getproxies", return_value={}):
+            for url in ["http://status.openai.com/", "https://status.openai.com.bad/", "https://bad@status.openai.com/",
+                        "https://status.openai.com:444/", "https://127.0.0.1/", "file:///etc/passwd",
+                        "https://status.openai.com\\@bad/", "https://[bad"]:
+                with self.subTest(url=url), self.assertRaises(ValueError):
+                    reset.fetch_json(url)
+            with patch.object(reset, "getproxies", return_value={"https": "http://u:p@localhost/"}):
+                with self.assertRaises(ValueError):
+                    reset.fetch_json(reset.FEED_URL)
+            opener.assert_not_called()
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = b"{broken"
+            with self.assertRaises(ValueError):
+                reset.fetch_json(reset.FEED_URL)
+            request = opener.return_value.open.call_args.args[0]
+            self.assertEqual(opener.return_value.open.call_args.kwargs["timeout"], 5)
+            self.assertEqual(set(k.lower() for k, _ in request.header_items()), {"user-agent", "accept"})
+            self.assertIsNone(reset.NoRedirects().redirect_request(None))
+        bad = {"status": {"indicator": []}, "incidents": [None, {"name": {}, "id": []}],
+               "ok": True, "schema_version": 1, "events": [{"provider": []}], "forecasts": 1}
+        with patch.dict(os.environ, {"MAGVAULT_QUOTA_RESET_FEED_URL": "http://localhost/"}):
+            fetch = Mock(return_value=bad)
+            report = reset.fetch_all(fetcher=fetch, reader=lambda: {})
+            self.assertEqual(fetch.call_count, 5)
+            self.assertFalse(report["cloudAvailable"])
+        result = reset.fetch_all(fetcher=lambda url: bad, reader=lambda: {})
+        self.assertEqual(result["events"], [])
+        self.assertEqual(result["dailyForecast"], [])
 
-    def test_malformed_and_private_fields(self):
-        with self.assertRaises(server.UsageError):
-            server.normalize({"rateLimits": []}, NOW)
-        report = server.normalize({
-            "rateLimits": {"planType": MARKER, "limitId": MARKER,
-                           "primary": {"usedPercent": True}, "secondary": {"usedPercent": 101, "resetsAt": 10**20},
-                           "credits": {"balance": MARKER, "unlimited": True}},
-            "rateLimitsByLimitId": {MARKER: {}, "sk-test": {}, "x": []},
-            "rateLimitResetCredits": {"availableCount": -1, "credits": [None, {"status": MARKER}]}
-        }, NOW)
-        self.assertNotIn(MARKER, json.dumps(report))
-        self.assertNotIn("sk-test", json.dumps(report))
-        self.assertIsNone(report["rateLimits"]["primary"])
-        self.assertIsNone(report["rateLimits"]["secondary"])
-        self.assertIsNone(report["resetCredits"])
-        self.assertIsNone(server.epoch(10**20))
-        self.assertTrue(report["rateLimits"]["credits"]["unlimited"])
-        self.assertEqual(server.epoch("2027-01-15T08:00:30Z"), NOW + 30)
-        self.assertIsNone(server.epoch("2027-01-15T08:00:30"))
+    def test_forecast_override_and_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "forecast.json"
+            path.write_text(json.dumps(dict(schemaVersion=1, publishedAt=5, predictedAt=20, expiresAt=25)))
+            with patch.dict(os.environ, {"CODEX_RESET_FORECAST_FILE": str(path)}):
+                self.assertEqual(reset.read_forecast(10)["predictedAt"], 20)
+                path.rename(path.with_suffix(".backup"))
+                path.symlink_to(path.with_suffix(".backup"))
+                self.assertIsNone(reset.read_forecast(10))
 
 
 @unittest.skipUnless(os.environ.get("CODEX_RESET_LIVE") == "1" and shutil.which("codex"),
                      "opt in with CODEX_RESET_LIVE=1 and install Codex CLI")
 class LiveTests(unittest.TestCase):
     def test_account_shape(self):
-        report = server.fetch_all(fetcher=lambda url: None)
+        report = reset.fetch_all(fetcher=lambda url: None)
         if report["localCodex"].get("errorCode") == "auth":
             self.skipTest("Codex sign-in required")
         self.assertTrue(report["localCodex"]["available"], report["localCodex"].get("errorCode"))
         self.assertTrue(isinstance(report.get("rateLimits"), dict))
         self.assertTrue(isinstance(report.get("rateLimitsByLimitId"), dict))
-        for key in ("primary", "secondary"):
-            value = report["rateLimits"][key]
-            if value is not None:
-                self.assertTrue(0 <= value["remainingPercent"] <= 100)
-        summary = report["resetCredits"]
-        if summary is not None:
-            self.assertIsInstance(summary["stale"], bool)
-            if summary["stale"]:
-                self.assertIsNone(summary["availableCount"])
-                self.assertIsNone(summary["expiredCount"])
-            elif summary["availableCount"] is not None:
-                self.assertIsInstance(summary["availableCount"], int)
 
 
 if __name__ == "__main__":

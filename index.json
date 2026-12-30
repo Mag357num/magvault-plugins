@@ -3,8 +3,8 @@
   "plugins": [
     {
       "name": "codex-reset",
-      "version": "0.2.0",
-      "description": "Track Anthropic, OpenAI and Google quota resets, service status, daily forecasts and local Codex usage.",
+      "version": "0.3.0",
+      "description": "Track bonus quota resets, reset credits, temporary boosts and outage compensation from OpenAI, Anthropic and Google.",
       "permissions": [],
       "author": {
         "name": "Mag357num",
@@ -12,67 +12,67 @@
       },
       "i18n": {
         "zh-CN": {
-          "displayName": "AI 额度重置",
-          "description": "跟踪 Anthropic、OpenAI 和 Google 的额度重置动态、服务状态和每日预测，查看本机 Codex 用量。"
+          "displayName": "额外额度重置预告",
+          "description": "跟踪 OpenAI、Anthropic 和 Google 的额外额度重置、重置卡、限时加赠与故障补偿。"
         },
         "zh-TW": {
-          "displayName": "AI 額度重設",
-          "description": "追蹤 Anthropic、OpenAI 和 Google 的額度重設消息、服務狀態與每日預測，查看本機 Codex 用量。"
+          "displayName": "額外額度重設預告",
+          "description": "追蹤 OpenAI、Anthropic 和 Google 的額外額度重設、重設卡、限時加贈與故障補償。"
         },
         "ru": {
-          "displayName": "Сброс лимитов ИИ",
-          "description": "Следите за сбросом лимитов и состоянием сервисов Anthropic, OpenAI и Google. Смотрите ежедневные прогнозы и расход лимитов Codex на этом устройстве."
+          "displayName": "Прогноз внеплановых сбросов лимитов",
+          "description": "Следите за внеплановыми сбросами лимитов, бонусами и компенсациями за сбои в OpenAI, Anthropic и Google."
         },
         "ar": {
-          "displayName": "تجديد حصص الذكاء الاصطناعي",
-          "description": "تابع تجديد الحصص وحالة خدمات Anthropic وOpenAI وGoogle والتوقعات اليومية، واطّلع على استخدام Codex على هذا الجهاز."
+          "displayName": "توقعات إعادة ضبط الحصص الإضافية",
+          "description": "تابع إعادة ضبط الحصص الإضافية والمكافآت المؤقتة وتعويضات الأعطال لدى OpenAI وAnthropic وGoogle."
         },
         "fa": {
-          "displayName": "بازنشانی سهمیهٔ هوش مصنوعی",
-          "description": "بازنشانی سهمیه و وضعیت سرویس‌های Anthropic، OpenAI و Google، پیش‌بینی‌های روزانه و میزان استفاده از Codex در این دستگاه را دنبال کنید."
+          "displayName": "پیش‌بینی بازنشانی اضافهٔ سهمیه",
+          "description": "بازنشانی‌های اضافی سهمیه، افزایش‌های موقت و جبران اختلال‌های OpenAI، Anthropic و Google را دنبال کنید."
         },
         "ko": {
-          "displayName": "AI 한도 초기화",
-          "description": "Anthropic, OpenAI, Google의 한도 초기화 소식과 서비스 상태, 일일 예측 및 이 기기의 Codex 사용량을 확인하세요."
+          "displayName": "추가 한도 초기화 예고",
+          "description": "OpenAI, Anthropic, Google의 추가 한도 초기화, 초기화 이용권, 한시적 한도 확대와 장애 보상을 확인하세요."
         },
         "es": {
-          "displayName": "Renovación de cuotas de IA",
-          "description": "Consulta la renovación de cuotas y el estado de los servicios de Anthropic, OpenAI y Google, las previsiones diarias y el uso de Codex en este dispositivo."
+          "displayName": "Previsión de reinicios adicionales de cuota",
+          "description": "Consulta los reinicios adicionales de cuota, los créditos de reinicio, los aumentos temporales y las compensaciones por fallos de OpenAI, Anthropic y Google."
         },
         "my": {
-          "displayName": "AI အသုံးပြုခွင့် ပြန်လည်သတ်မှတ်ခြင်း",
-          "description": "Anthropic၊ OpenAI နှင့် Google တို့၏ အသုံးပြုခွင့် ပြန်လည်သတ်မှတ်ချိန်၊ ဝန်ဆောင်မှုအခြေအနေ၊ နေ့စဉ်ခန့်မှန်းချက်နှင့် ဤစက်ပေါ်ရှိ Codex သုံးစွဲမှုကို ကြည့်ပါ။"
+          "displayName": "အသုံးပြုခွင့် ထပ်မံသတ်မှတ်မည့် အချိန်ခန့်မှန်းချက်",
+          "description": "OpenAI၊ Anthropic နှင့် Google တို့၏ အပိုအသုံးပြုခွင့်၊ ယာယီတိုးမြှင့်မှုနှင့် ဝန်ဆောင်မှုပြတ်တောက်မှုအတွက် လျော်ကြေးများကို လေ့လာပါ။"
         },
         "be": {
-          "displayName": "Скід лімітаў ШІ",
-          "description": "Сачыце за скідам лімітаў і станам сэрвісаў Anthropic, OpenAI і Google. Праглядайце штодзённыя прагнозы і выкарыстанне Codex на гэтай прыладзе."
+          "displayName": "Прагноз пазапланавых скідаў лімітаў",
+          "description": "Сачыце за пазапланавымі скідамі лімітаў, часовымі бонусамі і кампенсацыямі за збоі ў OpenAI, Anthropic і Google."
         },
         "ps": {
-          "displayName": "د مصنوعي ځیرکتیا د ونډې بیا تنظیم",
-          "description": "د Anthropic، OpenAI او Google د ونډو بیا تنظیم، د خدمتونو وضعیت، ورځنۍ وړاندوینې او پر دې وسیله د Codex کارونه وګورئ."
+          "displayName": "د اضافي ونډې د بیا تنظیم وړاندوینه",
+          "description": "د OpenAI، Anthropic او Google د ونډې اضافي بیا تنظیم، لنډمهاله زیاتوالی او د خدمت د ګډوډۍ جبران وڅارئ."
         },
         "prs": {
-          "displayName": "تنظیم مجدد سهمیهٔ هوش مصنوعی",
-          "description": "زمان تنظیم مجدد سهمیه و وضعیت خدمات Anthropic، OpenAI و Google، پیش‌بینی‌های روزانه و میزان استفاده از Codex در این دستگاه را ببینید."
+          "displayName": "پیش‌بینی تنظیم مجدد سهمیۀ اضافی",
+          "description": "تنظیم مجدد سهمیه، افزایش موقت و جبران اختلال در خدمات OpenAI، Anthropic و Google را دنبال کنید."
         },
         "am": {
-          "displayName": "የAI ኮታ እድሳት",
-          "description": "የAnthropic፣ OpenAI እና Google ኮታ እድሳትን፣ የአገልግሎት ሁኔታን፣ ዕለታዊ ትንበያዎችን እና በዚህ መሣሪያ ላይ ያለውን የCodex አጠቃቀም ይመልከቱ።"
+          "displayName": "የተጨማሪ ኮታ እድሳት ትንበያ",
+          "description": "የOpenAI፣ Anthropic እና Google ተጨማሪ የኮታ እድሳቶችን፣ ጊዜያዊ ጭማሪዎችን እና የአገልግሎት መቋረጥ ካሳዎችን ይከታተሉ።"
         },
         "so": {
-          "displayName": "Cusboonaysiinta qoondada AI",
-          "description": "La soco cusboonaysiinta qoondada iyo xaaladda adeegyada Anthropic, OpenAI iyo Google, saadaasha maalinlaha ah iyo isticmaalka Codex ee qalabkan."
+          "displayName": "Saadaasha dib u cusboonaysiinta qoondada dheeraadka ah",
+          "description": "La soco cusboonaysiinta qoondada dheeraadka ah, kordhinta ku meel gaarka ah iyo magdhawga hakadka adeegyada OpenAI, Anthropic iyo Google."
         },
         "ti": {
-          "displayName": "ምሕዳስ ብጽሒት AI",
-          "description": "ምሕዳስ ብጽሒትን ኩነታት ኣገልግሎትን Anthropic፣ OpenAIን Googleን፣ መዓልታዊ ትንበያን ኣብዚ መሳርሒ ዘሎ ኣጠቓቕማ Codexን ተኸታተል።"
+          "displayName": "ትንበያ ተወሳኺ ምሕዳስ ብጽሒት",
+          "description": "ተወሳኺ ምሕዳስ ብጽሒት፣ ግዝያዊ ወሰኽን ካሕሳ ምቁራጽ ኣገልግሎትን OpenAI፣ Anthropicን Googleን ተኸታተሉ።"
         },
         "fr": {
-          "displayName": "Renouvellement des quotas d’IA",
-          "description": "Suivez le renouvellement des quotas et l’état des services d’Anthropic, d’OpenAI et de Google, les prévisions quotidiennes et l’utilisation de Codex sur cet appareil."
+          "displayName": "Prévisions de réinitialisations supplémentaires des quotas",
+          "description": "Suivez les réinitialisations supplémentaires, les crédits de réinitialisation, les bonus temporaires et les compensations après incident chez OpenAI, Anthropic et Google."
         }
       },
-      "displayName": "AI Quota Reset",
+      "displayName": "Bonus Quota Reset Forecast",
       "categories": [
         "developer"
       ],
@@ -93,7 +93,7 @@
         "views": [
           {
             "id": "dashboard",
-            "title": "AI Quota Reset",
+            "title": "Bonus Quota Reset Forecast",
             "icon": "icon.svg",
             "entry": "view/index.html",
             "server": "limits",
@@ -113,16 +113,19 @@
               "https://cloud.google.com/*",
               "https://support.google.com/*",
               "https://blog.google/*",
-              "https://antigravity.google/*"
+              "https://antigravity.google/*",
+              "https://x.com/*",
+              "https://twitter.com/*",
+              "https://github.com/*"
             ]
           }
         ]
       },
       "runtime": "python3",
       "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/codex-reset/icon.svg",
-      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.2.0.tar.gz",
-      "sha256": "bebae6368a1394fbd633962f32591b0213f5e261daa08e7c0ea9fb60719f1695",
-      "bytes": 26323
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.3.0.tar.gz",
+      "sha256": "2be0311fb31a63f74cc2560d3e3e48e352e2b6d68e5d5e443ae9623de8c58ca1",
+      "bytes": 28710
     },
     {
       "name": "gitfourchette-app",

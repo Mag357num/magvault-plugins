@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Combine public quota schedules and incidents with optional local usage over MCP."""
+"""Combine public bonus quota forecasts and history with optional local usage over MCP."""
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import ExitStack
 import json
@@ -12,17 +12,17 @@ import stat
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, getproxies
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from statistics import median
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 CLIENT = {"name": "codex-reset", "version": VERSION}
 TOOL = {
     "name": "codex_rate_limits",
-    "description": "Read Anthropic, OpenAI and Google quota news, service status, reset forecasts and optional local Codex usage.",
+    "description": "Read OpenAI, Anthropic and Google bonus reset forecasts, reset credits, temporary boosts, compensation history and optional local Codex usage.",
     "inputSchema": {"type": "object", "properties": {"force": {"type": "boolean"}}, "additionalProperties": False},
     "annotations": {"readOnlyHint": True},
 }
@@ -325,7 +325,7 @@ def fetch_json(url):
     # urllib would automatically attach credentials embedded in a proxy address.
     if "@" in getproxies().get("https", ""):
         raise ValueError("Authenticated proxy unavailable for public reads")
-    request = Request(url, headers={"Accept": "application/json", "User-Agent": "MagVault-Quota/0.2"})
+    request = Request(url, headers={"Accept": "application/json", "User-Agent": "MagVault-Quota/0.3"})
     with build_opener(NoRedirects()).open(request, timeout=TIMEOUT) as response:
         raw = response.read(4 * 1024 * 1024 + 1)
         if len(raw) > 4 * 1024 * 1024:
@@ -379,26 +379,6 @@ def collect_sources(force, fetcher, reader):
     return results, {}, code
 
 
-def google_reset(now):
-    try:
-        pacific = ZoneInfo("America/Los_Angeles")
-        tomorrow = datetime.fromtimestamp(now, pacific).date() + timedelta(days=1)
-        at = int(datetime.combine(tomorrow, datetime.min.time(), pacific).timestamp())
-    except ZoneInfoNotFoundError:
-        # Minimal systems without zone data. Under US rules since 2007, the
-        # clock changes at 02:00, so each transition's midnight uses the old offset.
-        day = datetime.fromtimestamp(now, timezone.utc).replace(hour=0, minute=0, second=0)
-        for date in (day, day + timedelta(days=1)):
-            march = date.replace(month=3, day=8)
-            november = date.replace(month=11, day=1)
-            spring = march + timedelta(days=6 - march.weekday())
-            fall = november + timedelta(days=6 - november.weekday())
-            at = int((date + timedelta(hours=7 if spring < date <= fall else 8)).timestamp())
-            if at > now:
-                break
-    return {"nextResetAt": at, "secondsUntilReset": at - now}
-
-
 def clean(value, length=220):
     if not isinstance(value, str):
         return ""
@@ -412,51 +392,101 @@ def rows(values):
     return [v for v in values if isinstance(v, dict)] if isinstance(values, list) else []
 
 
-BASELINE = {
-    "anthropic": ("Claude / Claude Code", "Where applicable, sessions reset 5 hours after first use. Weekly resets follow your account schedule.",
-                  "https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work"),
-    "openai": ("Codex / ChatGPT", "Some Codex plans have 5-hour and weekly limits. ChatGPT limits vary by model and plan.",
-               "https://developers.openai.com/codex/pricing/"),
-    "google": ("Gemini / AI Studio / Antigravity", "Gemini API daily request quotas reset at 00:00 PT.",
-               "https://ai.google.dev/gemini-api/docs/rate-limits"),
-}
-KINDS = ("global_reset", "promo_boost", "incident_compensation", "scheduled_reset", "policy_update")
+TYPES = ("direct_reset", "reset_credit", "promo_boost", "incident_compensation")
+PHASES = ("announced", "rolling_out", "confirmed", "expired")
+BASES = ("official_exact", "official_window", "historical_estimate")
+NAMES = {"openai": "OpenAI", "anthropic": "Anthropic", "google": "Google"}
 
 
 def cloud_items(values, now, forecast=False):
-    for item in rows(values)[:60]:
-        provider, kind = item.get("provider"), item.get("kind")
-        status = item.get("status")
-        if not isinstance(provider, str) or provider not in HOSTS or kind not in KINDS:
+    for item in rows(values)[:100]:
+        provider, kind, status = (clean(item.get(k)) for k in ("provider", "kind", "status"))
+        if provider not in HOSTS or kind not in ("global_reset", *TYPES):
             continue
-        if status not in ("active", "upcoming", "completed"):
+        reset_type = item.get("reset_type", "direct_reset" if kind == "global_reset" else kind)
+        if reset_type not in TYPES or status not in ("active", "upcoming", "completed"):
             continue
-        at, expected, expires = (epoch(item.get(k)) for k in ("occurred_at", "expected_at", "expires_at"))
-        if item.get("expires_at") is not None and (expires is None or expires <= now):
+        fields = ("occurred_at", "expected_at", "expires_at", "window_start_at", "window_end_at")
+        times = [epoch(item.get(k)) for k in fields]
+        if any(item.get(k) is not None and v is None for k, v in zip(fields, times)):
             continue
-        if forecast:
-            if item.get("expected_at") is not None and expected is None:
-                continue
-            if status == "completed" or (status == "upcoming" and (expected or at or 0) <= now):
-                continue
-            if expected and expected <= now and not expires:
-                continue
-        elif at is None:
+        at, expected, expires, start, end = times
+        expected = expected or start
+        if at is None or (end is not None and (start or expected or 0) > end):
+            continue
+        phase = item.get("phase", "announced" if status == "upcoming" else "rolling_out")
+        if phase not in PHASES:
+            continue
+        if status == "completed":
+            phase = "confirmed"
+        elif phase != "confirmed" and ((expires is not None and expires <= now)
+                or (end is not None and end <= now) or ((forecast or phase == "announced" or item.get("is_forecast"))
+                and expected is not None and (end or expected) <= now)):
+            phase = "expired"
+        if forecast and phase in ("announced", "rolling_out") and (not expected or not item.get("is_forecast", 1)):
             continue
         title, zh = clean(item.get("title_en")), clean(item.get("title_zh"))
         if not (title or zh):
             continue
         url = clean(item.get("source_url"), 1024)
+        author = clean(item.get("author_handle"))
+        basis = item.get("estimate_basis")
+        if basis not in BASES:
+            basis = ("historical_estimate" if item.get("confidence") in ("estimated", "high", "medium", "low")
+                     else "official_window" if end else "official_exact")
         yield {
-            "provider": provider, "kind": kind, "status": status, "origin": "cloud",
-            "title": title or zh, "titleZh": zh or title, "summary": clean(item.get("summary_en"), 400),
-            "summaryZh": clean(item.get("summary_zh"), 400), "occurredAt": at,
-            "expectedAt": expected or (at if status == "upcoming" else None), "expiresAt": expires,
+            "id": clean(item.get("id"), 64), "provider": provider, "kind": kind, "status": status, "origin": "cloud",
+            "title": title or zh, "titleZh": zh or title, "summary": clean(item.get("summary_en"), 800),
+            "summaryZh": clean(item.get("summary_zh"), 800), "occurredAt": at,
+            "expectedAt": expected, "expiresAt": expires, "resetType": reset_type,
+            "windowStartAt": start, "windowEndAt": end, "estimateBasis": basis,
+            "phase": phase, "expired": phase == "expired",
+            "scope": clean(item.get("scope_en"), 240), "scopeZh": clean(item.get("scope_zh"), 240),
+            "scopeKnown": item.get("scope_known", 1) in (True, 1),
+            "authorHandle": author if re.fullmatch(r"@[A-Za-z0-9_.-]{1,40}", author) else "",
+            "receiptNote": clean(item.get("receipt_note_en"), 800), "receiptNoteZh": clean(item.get("receipt_note_zh"), 800),
+            "sourceLabel": clean(item.get("source_label"), 120),
             "sourceUrl": url if allowed(url, LINK_HOSTS) else None,
             "confidence": clean(item.get("confidence"), 32),
         }
 
 
+def statistics(events, now, full=None):
+    past = [e for e in events if e["phase"] == "confirmed" and e["occurredAt"] <= now]
+    latest = max((e["occurredAt"] for e in past), default=None)
+    confirmed = sorted((e for e in past if e["occurredAt"] >= now - 90 * 86400), key=lambda e: e["occurredAt"])
+    times = [e["occurredAt"] for e in confirmed]
+    counts = dict(zip(TYPES, ("directReset", "resetCredit", "promoBoost", "incidentCompensation")))
+    result = {"days": 90, "total": len(times), "daysSinceLast": (now - latest) // 86400 if latest is not None else None,
+              "medianIntervalDays": median((b - a) / 86400 for a, b in zip(times, times[1:])) if len(times) >= 3 else None,
+              **{name: sum(e["resetType"] == key for e in confirmed) for key, name in counts.items()}}
+    # Only prefer server totals when history may actually have been truncated.
+    if len(events) >= 100 and isinstance(full, dict) and full.get("days") == 90:
+        totals = {name: count(full.get(key)) for key, name in counts.items()}
+        total, days, gap = count(full.get("total")), count(full.get("days_since_last")), full.get("median_interval_days")
+        if total == 0 and not past and days is not None and 90 <= days <= now // 86400:
+            result["daysSinceLast"] = days
+        if (None not in totals.values() and total == sum(totals.values()) and total > len(times)
+                and days is not None and days <= 90 and (total < 3 or type(gap) in (float, int) and 0 <= gap <= 90)):
+            result.update(totals, total=total, daysSinceLast=days, medianIntervalDays=gap if total >= 3 else None)
+    return result
+
+
+def event_time(event):
+    if event["phase"] == "confirmed":
+        return event["occurredAt"]
+    return event.get("windowStartAt") or event.get("expectedAt") or event["occurredAt"]
+
+
+def calendar_days(items):
+    days = {}
+    for item in items:
+        day = datetime.fromtimestamp(event_time(item), timezone.utc).date().isoformat()
+        days.setdefault(day, []).append(item["resetType"])
+    return days
+
+
+QUOTA_INCIDENT = re.compile(r"\b(?:quotas?|rate[ -]?limit\w*|usage limits?|capacity|billing|429|throttl\w*|resource exhausted)\b", re.I)
 GOOGLE_AI = re.compile(r"gemini|vertex\s*ai|generative\s*ai|ai\s*studio|antigravity", re.I)
 
 
@@ -504,7 +534,7 @@ def official(provider, sources):
                            clean(item.get("status"), 32)))
     unique = {}
     for item, title, text, at, state in events:
-        if not title or at is None:
+        if not title or at is None or not QUOTA_INCIDENT.search(title + " " + text):
             continue
         key = clean(item.get("id"), 80)
         url = root + "incidents/" + key if re.fullmatch(r"[a-zA-Z0-9_-]+", key) else root
@@ -520,45 +550,32 @@ def fetch_all(force=False, *, fetcher=None, reader=None):
     feed = sources.get("feed")
     if not isinstance(feed, dict) or feed.get("ok") is not True or count(feed.get("schema_version")) != 1:
         feed = {}
-    rules = feed.get("providers")
     events = list(cloud_items(feed.get("events"), now))
-    forecasts = list(cloud_items(feed.get("forecasts"), now, forecast=True))
-    providers = {}
-    for vendor, (products, cadence, link) in BASELINE.items():
+    forecasts = []
+    for item in cloud_items(feed.get("forecasts"), now, forecast=True):
+        (events if item["phase"] in ("expired", "confirmed") else forecasts).append(item)
+    providers, incidents = {}, []
+    for vendor, name in NAMES.items():
         status, recent = official(vendor, sources)
-        events.extend(recent)
-        rule = rules.get(vendor) if isinstance(rules, dict) else None
-        rule = rule if isinstance(rule, dict) else {}
-        providers[vendor] = {"name": {"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google"}[vendor],
-                             "products": products, "status": status, "statusUrl": f"https://{HOSTS[vendor]}/",
-                             "resetCadence": clean(rule.get("reset_cadence_en")) or cadence,
-                             "resetCadenceZh": clean(rule.get("reset_cadence_zh")), "sourceUrl": link}
-    daily = google_reset(now)
-    providers["google"].update(daily)
-    forecasts = [f for f in forecasts if not (f["provider"] == "google" and f["kind"] == "scheduled_reset"
-                                             and f["expectedAt"] == daily["nextResetAt"])]
-    forecasts.append({"provider": "google", "kind": "scheduled_reset", "origin": "daily",
-                      "title": BASELINE["google"][1], "expectedAt": daily["nextResetAt"],
-                      "sourceUrl": BASELINE["google"][2]})
+        incidents.extend(recent)
+        providers[vendor] = {"name": name, "status": status, "statusUrl": f"https://{HOSTS[vendor]}/"}
     forecast = read_forecast(now)
     if forecast:
-        forecasts.append({"provider": "openai", "kind": "scheduled_reset", "origin": "file",
-                          "expectedAt": forecast["predictedAt"], "expiresAt": forecast["expiresAt"]})
+        forecasts.append({"provider": "openai", "kind": "global_reset", "origin": "file",
+                          "resetType": "direct_reset", "phase": "announced", "scopeKnown": False,
+                          "estimateBasis": "historical_estimate", "expired": False,
+                          "occurredAt": forecast["publishedAt"], "expectedAt": forecast["predictedAt"],
+                          "expiresAt": forecast["expiresAt"]})
     if error:
         local = {"available": False, "errorCode": error}
     else:
-        main = personal["rateLimits"]
-        local = {"available": True, **main, "rateLimitResetCredits": personal["resetCredits"]}
-        for key in ("primary", "secondary"):
-            data = main[key]
-            if data and (data["resetsAt"] or 0) > now:
-                forecasts.append({"provider": "openai", "kind": "scheduled_reset", "origin": "personal",
-                                  "window": key, "windowDurationMins": data["windowDurationMins"],
-                                  "expectedAt": data["resetsAt"]})
+        local = {"available": True, **personal["rateLimits"], "rateLimitResetCredits": personal["resetCredits"]}
+    events.sort(key=event_time, reverse=True)
+    forecasts.sort(key=event_time)
     return {"ok": True, "checkedAt": now, "cloudAvailable": bool(feed), "providers": providers,
-            "events": sorted(events, key=lambda e: e["occurredAt"], reverse=True),
-            "dailyForecast": sorted(forecasts, key=lambda f: f.get("expectedAt") or now),
-            "localCodex": local, "forecast": forecast, **personal}
+            "events": events, "incidents": sorted(incidents, key=lambda e: e["occurredAt"], reverse=True),
+            "stats": statistics(events, now, feed.get("stats")), "calendarDays": calendar_days(events + forecasts),
+            "forecasts": forecasts, "dailyForecast": forecasts, "localCodex": local, "forecast": forecast, **personal}
 
 
 def answer(request):
