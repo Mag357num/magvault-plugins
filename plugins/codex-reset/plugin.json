@@ -1,8 +1,8 @@
 {
   "name": "codex-reset",
-  "displayName": "Codex Reset",
-  "version": "0.1.1",
-  "description": "Track remaining Codex usage, reset times and available reset credits.",
+  "displayName": "AI Quota Reset",
+  "version": "0.2.0",
+  "description": "Track Anthropic, OpenAI and Google quota resets, service status, daily forecasts and local Codex usage.",
   "icon": "icon.svg",
   "engines": { "cage": ">=0.2.1" },
   "kind": "guest",
@@ -15,11 +15,28 @@
     "views": [
       {
         "id": "dashboard",
-        "title": "Codex Reset",
+        "title": "AI Quota Reset",
         "icon": "icon.svg",
         "entry": "view/index.html",
         "server": "limits",
-        "presentation": "page"
+        "presentation": "page",
+        "openUrls": [
+          "https://status.claude.com/*",
+          "https://status.openai.com/*",
+          "https://status.cloud.google.com/*",
+          "https://support.claude.com/*",
+          "https://www.anthropic.com/*",
+          "https://claude.com/*",
+          "https://help.openai.com/*",
+          "https://developers.openai.com/*",
+          "https://openai.com/*",
+          "https://ai.google.dev/*",
+          "https://aistudio.google.com/*",
+          "https://cloud.google.com/*",
+          "https://support.google.com/*",
+          "https://blog.google/*",
+          "https://antigravity.google/*"
+        ]
       }
     ]
   }

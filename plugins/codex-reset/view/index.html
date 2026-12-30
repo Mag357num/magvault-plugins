@@ -1,27 +1,28 @@
 <!doctype html>
-<html lang="en" data-scheme="dark">
+<html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Codex Reset</title>
+  <title>AI Quota Reset</title>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
 <body>
 <main>
-  <header>
-    <div class="line">
-      <h1>Codex Reset</h1>
-      <span class="badge" id="plan" hidden></span>
+  <header class="row">
+    <div>
+      <h1 id="title">AI Quota Reset</h1>
+      <p>Anthropic · OpenAI · Google</p>
     </div>
     <div class="line">
       <select id="interval" aria-label="Refresh interval">
         <option value="0">Manual</option>
-        <option value="60">60 s</option>
         <option value="300" selected>5 min</option>
+        <option value="900">15 min</option>
+        <option value="1800">30 min</option>
       </select>
       <button type="button" id="refresh">
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
              stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M13 8a5 5 0 1 1-1.35-3.42M13 3.2v2.4h-2.4"/>
         </svg>
@@ -29,24 +30,35 @@
       </button>
     </div>
   </header>
-  <p id="status" role="status">Checking usage…</p>
-  <div id="usage" hidden>
+  <p id="status" role="status"></p>
+  <section id="forecast-panel">
+    <h2 id="forecast-title">Today’s reset forecast</h2>
+    <div id="forecast"></div>
+  </section>
+  <div id="providers"></div>
+  <section>
+    <div class="row">
+      <h2 id="events-title">Quota news &amp; incidents</h2>
+      <div id="filters" class="line" role="group"></div>
+    </div>
+    <div id="timeline"></div>
+  </section>
+  <p id="local-note" hidden></p>
+  <section id="usage" hidden>
+    <div class="line">
+      <h2 id="personal-title">Personal Codex usage</h2>
+      <span class="badge" id="plan" hidden></span>
+    </div>
     <div class="windows" id="windows"></div>
-    <section>
-      <div class="row">
-        <h2 id="credits-title">Reset credits</h2>
-        <span class="badge" id="available"></span>
-      </div>
-      <div id="credits"></div>
-    </section>
-    <section id="buckets" hidden>
-      <h2 id="buckets-title">Additional limits</h2>
+    <div class="row detail">
+      <h2 id="credits-title">Reset credits</h2>
+      <span class="badge" id="available"></span>
+    </div>
+    <div id="credits"></div>
+    <details id="buckets" hidden>
+      <summary id="buckets-title">Additional limits</summary>
       <div id="breakdown"></div>
-    </section>
-  </div>
-  <section id="forecast-panel" hidden>
-    <h2 id="forecast-title">Daily reset prediction</h2>
-    <p id="forecast"></p>
+    </details>
   </section>
 </main>
 </body>

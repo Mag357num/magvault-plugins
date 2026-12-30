@@ -1,24 +1,29 @@
 #!/usr/bin/env python3
-"""Read Codex usage via a bounded local stdio session and serve it over MCP."""
+"""Combine public quota schedules and incidents with optional local usage over MCP."""
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import ExitStack
 import json
 import os
 import re
 import select
+import shutil
 import signal
 import stat
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener, getproxies
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 CLIENT = {"name": "codex-reset", "version": VERSION}
 TOOL = {
     "name": "codex_rate_limits",
-    "description": "Read remaining Codex usage, reset windows, credits and an optional daily forecast.",
-    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    "description": "Read Anthropic, OpenAI and Google quota news, service status, reset forecasts and optional local Codex usage.",
+    "inputSchema": {"type": "object", "properties": {"force": {"type": "boolean"}}, "additionalProperties": False},
     "annotations": {"readOnlyHint": True},
 }
 PLANS = set("""
@@ -27,13 +32,18 @@ PLANS = set("""
     enterprise_cbp_automation enterprise_cbp_usage_based enterprise edu edu_plus
     edu_pro sci sci_plus unknown
 """.split())
-ERRORS = {
-    "missing": "Codex CLI was not found. Install it and check PATH.",
-    "auth": "Sign in to Codex with a supported account, then refresh.",
-    "timeout": "Codex did not respond in time. Try refreshing.",
-    "invalid": "Codex returned an unreadable usage response.",
-    "unavailable": "Codex usage is unavailable. Try refreshing later.",
-}
+FEED_HOST = "cage-private-activation.liuweining930905.workers.dev"
+FEED_URL = f"https://{FEED_HOST}/v1/quota-resets/feed"
+HOSTS = {"anthropic": "status.claude.com", "openai": "status.openai.com",
+         "google": "status.cloud.google.com"}
+FETCH_HOSTS = {FEED_HOST, *HOSTS.values()}
+VIEW = json.loads(Path(__file__).with_name("plugin.json").read_text())["contributes"]["views"][0]
+LINK_HOSTS = {urlsplit(pattern).netloc for pattern in VIEW["openUrls"]}
+RESERVED = re.compile(r"(?<![a-z0-9])(cage|guest|vm)(?![a-z0-9])|virtual machine|虚拟机|客机", re.I)
+TIMEOUT = 5
+CACHE_TTL = 180
+POOL = ThreadPoolExecutor(max_workers=7)
+CACHE = {}
 
 
 class UsageError(Exception):
@@ -84,10 +94,27 @@ def rpc_result(replies, request_id):
     raise UsageError("invalid")
 
 
+def find_codex():
+    binary = shutil.which("codex")
+    if binary:
+        return binary
+    home = Path.home()
+    dirs = [home / ".local/bin", home / ".npm-global/bin", Path("/usr/local/bin"),
+            home / ".bun/bin", home / ".volta/bin"]
+    dirs.extend(sorted(home.glob(".nvm/versions/node/*/bin"), reverse=True))
+    return shutil.which("codex", path=os.pathsep.join(map(str, dirs)))
+
+
 def read_usage(timeout=7):
+    binary = find_codex()
+    if not binary:
+        raise FileNotFoundError
+    # Node-based launchers may also need a sibling executable.
+    env = os.environ.copy()
+    env["PATH"] = os.path.dirname(os.path.abspath(binary)) + os.pathsep + env.get("PATH", os.defpath)
     deadline = time.monotonic() + timeout
     proc = subprocess.Popen(
-        ["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        [binary, "app-server"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL, start_new_session=True, bufsize=0,
     )
     try:
@@ -203,7 +230,8 @@ def bucket_id(value):
     if (isinstance(value, str) and len(value) <= 64
             and re.match(r"^(codex|gpt|spark|o[0-9]|default|model|other)([._-]|$)", value)
             and re.fullmatch(r"[a-z][a-z0-9]{0,15}(?:[._-][a-z0-9]{1,16})*", value)
-            and not re.search(r"(^|[._-])(cage|guest|vm|token|secret|key|sk|uid|acct|user)([._-]|$)", value)):
+            and not RESERVED.search(value)
+            and not re.search(r"(^|[._-])(token|secret|key|sk|uid|acct|user)([._-]|$)", value)):
         return value
 
 
@@ -232,7 +260,8 @@ def normalize(data, now):
             buckets[name] = snapshot(value, now)
             if len(buckets) == 64:
                 break
-    resets = data.get("rateLimitResetCredits", data.get("resetCredits", main.get("resetCredits")))
+    fallback = main.get("rateLimitResetCredits", main.get("resetCredits"))
+    resets = data.get("rateLimitResetCredits", data.get("resetCredits", fallback))
     summary = snapshot(main, now)
     resets = reset_credits(resets, now)
     if not resets and not any(s["primary"] or s["secondary"] or s["credits"]
@@ -246,11 +275,15 @@ def read_forecast(now):
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     try:
         with ExitStack() as handles:
+            path = Path(os.environ.get("CODEX_RESET_FORECAST_FILE") or
+                        Path.home() / ".cache/magvault/codex-reset-forecast.json").expanduser()
+            if not path.is_absolute() or ".." in path.parts:
+                return None
             folder = None
-            for part in (Path.home() / ".cache", "magvault"):
+            for part in path.parent.parts:
                 folder = os.open(part, flags | os.O_DIRECTORY, dir_fd=folder)
                 handles.callback(os.close, folder)
-            fd = os.open("codex-reset-forecast.json", flags, dir_fd=folder)
+            fd = os.open(path.name, flags, dir_fd=folder)
             handles.callback(os.close, fd)
             info = os.fstat(fd)
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
@@ -271,22 +304,261 @@ def read_forecast(now):
         return None
 
 
-def collect():
+class NoRedirects(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def allowed(url, hosts):
+    if not isinstance(url, str) or len(url) > 1024 or re.search(r"[\s\\\x00-\x1f\x7f]", url):
+        return False
     try:
-        data = read_usage()
-        report = normalize(data, int(time.time()))
+        parsed = urlsplit(url)
+        return parsed.scheme == "https" and parsed.netloc in hosts and not parsed.fragment
+    except ValueError:
+        return False
+
+
+def fetch_json(url):
+    if not allowed(url, FETCH_HOSTS):
+        raise ValueError("Invalid public endpoint")
+    # urllib would automatically attach credentials embedded in a proxy address.
+    if "@" in getproxies().get("https", ""):
+        raise ValueError("Authenticated proxy unavailable for public reads")
+    request = Request(url, headers={"Accept": "application/json", "User-Agent": "MagVault-Quota/0.2"})
+    with build_opener(NoRedirects()).open(request, timeout=TIMEOUT) as response:
+        raw = response.read(4 * 1024 * 1024 + 1)
+        if len(raw) > 4 * 1024 * 1024:
+            raise ValueError("Response too large")
+        return json.loads(raw)
+
+
+def public_sources():
+    urls = {"feed": os.environ.get("MAGVAULT_QUOTA_RESET_FEED_URL", FEED_URL),
+            "google": f"https://{HOSTS['google']}/incidents.json"}
+    for vendor in ("anthropic", "openai"):
+        for page in ("summary", "incidents"):
+            urls[f"{vendor}_{page}"] = f"https://{HOSTS[vendor]}/api/v2/{page}.json"
+    return urls
+
+
+def collect_sources(force, fetcher, reader):
+    # Cache public data only. A sign-out must take effect on the next request.
+    local = POOL.submit(reader)
+    started = time.monotonic()
+    results, jobs = {}, {}
+    for key, url in public_sources().items():
+        if not allowed(url, FETCH_HOSTS):
+            continue
+        saved = CACHE.get(key)
+        if not force and saved and saved[0] == url and started - saved[1] < CACHE_TTL:
+            results[key] = saved[2]
+        else:
+            jobs[key] = (url, POOL.submit(fetcher, url))
+    if jobs:
+        done, _ = wait([job for _, job in jobs.values()], timeout=TIMEOUT)
+        for key, (url, job) in jobs.items():
+            if job in done and not job.exception():
+                results[key] = job.result()
+            else:
+                job.cancel()
+            CACHE[key] = (url, started, results.get(key))
+    try:
+        data = local.result(timeout=max(0, started + 7 - time.monotonic()))
+        return results, normalize(data, int(time.time())), None
     except FileNotFoundError:
-        report = {"error": "missing"}
+        code = "missing"
     except UsageError as exc:
-        report = {"error": exc.args[0]}
+        code = str(exc) if str(exc) in ("auth", "invalid", "timeout") else "unavailable"
+    except TimeoutError:
+        code = "timeout"
     except (ValueError, RecursionError):
-        report = {"error": "invalid"}
-    except OSError:
-        report = {"error": "unavailable"}
-    if "error" in report:
-        report["message"] = ERRORS[report["error"]]
+        code = "invalid"
+    except Exception:
+        code = "unavailable"
+    return results, {}, code
+
+
+def google_reset(now):
+    try:
+        pacific = ZoneInfo("America/Los_Angeles")
+        tomorrow = datetime.fromtimestamp(now, pacific).date() + timedelta(days=1)
+        at = int(datetime.combine(tomorrow, datetime.min.time(), pacific).timestamp())
+    except ZoneInfoNotFoundError:
+        # Minimal systems without zone data. Under US rules since 2007, the
+        # clock changes at 02:00, so each transition's midnight uses the old offset.
+        day = datetime.fromtimestamp(now, timezone.utc).replace(hour=0, minute=0, second=0)
+        for date in (day, day + timedelta(days=1)):
+            march = date.replace(month=3, day=8)
+            november = date.replace(month=11, day=1)
+            spring = march + timedelta(days=6 - march.weekday())
+            fall = november + timedelta(days=6 - november.weekday())
+            at = int((date + timedelta(hours=7 if spring < date <= fall else 8)).timestamp())
+            if at > now:
+                break
+    return {"nextResetAt": at, "secondsUntilReset": at - now}
+
+
+def clean(value, length=220):
+    if not isinstance(value, str):
+        return ""
+    text = " ".join(value.split())[:length]
+    if RESERVED.search(text) or re.search(r"[\ud800-\udfff\u202a-\u202e\u2066-\u2069]", text):
+        return ""
+    return text
+
+
+def rows(values):
+    return [v for v in values if isinstance(v, dict)] if isinstance(values, list) else []
+
+
+BASELINE = {
+    "anthropic": ("Claude / Claude Code", "Where applicable, sessions reset 5 hours after first use. Weekly resets follow your account schedule.",
+                  "https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work"),
+    "openai": ("Codex / ChatGPT", "Some Codex plans have 5-hour and weekly limits. ChatGPT limits vary by model and plan.",
+               "https://developers.openai.com/codex/pricing/"),
+    "google": ("Gemini / AI Studio / Antigravity", "Gemini API daily request quotas reset at 00:00 PT.",
+               "https://ai.google.dev/gemini-api/docs/rate-limits"),
+}
+KINDS = ("global_reset", "promo_boost", "incident_compensation", "scheduled_reset", "policy_update")
+
+
+def cloud_items(values, now, forecast=False):
+    for item in rows(values)[:60]:
+        provider, kind = item.get("provider"), item.get("kind")
+        status = item.get("status")
+        if not isinstance(provider, str) or provider not in HOSTS or kind not in KINDS:
+            continue
+        if status not in ("active", "upcoming", "completed"):
+            continue
+        at, expected, expires = (epoch(item.get(k)) for k in ("occurred_at", "expected_at", "expires_at"))
+        if item.get("expires_at") is not None and (expires is None or expires <= now):
+            continue
+        if forecast:
+            if item.get("expected_at") is not None and expected is None:
+                continue
+            if status == "completed" or (status == "upcoming" and (expected or at or 0) <= now):
+                continue
+            if expected and expected <= now and not expires:
+                continue
+        elif at is None:
+            continue
+        title, zh = clean(item.get("title_en")), clean(item.get("title_zh"))
+        if not (title or zh):
+            continue
+        url = clean(item.get("source_url"), 1024)
+        yield {
+            "provider": provider, "kind": kind, "status": status, "origin": "cloud",
+            "title": title or zh, "titleZh": zh or title, "summary": clean(item.get("summary_en"), 400),
+            "summaryZh": clean(item.get("summary_zh"), 400), "occurredAt": at,
+            "expectedAt": expected or (at if status == "upcoming" else None), "expiresAt": expires,
+            "sourceUrl": url if allowed(url, LINK_HOSTS) else None,
+            "confidence": clean(item.get("confidence"), 32),
+        }
+
+
+GOOGLE_AI = re.compile(r"gemini|vertex\s*ai|generative\s*ai|ai\s*studio|antigravity", re.I)
+
+
+def official(provider, sources):
+    root = f"https://{HOSTS[provider]}/"
+    status, events = "offline", []
+    if provider == "google":
+        incidents = sources.get("google")
+        if isinstance(incidents, list) and (not incidents or any(
+                item.get("external_desc") or item.get("service_name") for item in rows(incidents))):
+            status = "operational"
+        for item in rows(incidents):
+            title = clean(item.get("external_desc"))
+            products = [clean(p.get("title")) for p in rows(item.get("affected_products"))]
+            if not GOOGLE_AI.search(" ".join([title, clean(item.get("service_name")), *products])):
+                continue
+            updates = rows(item.get("updates"))
+            update = item.get("most_recent_update")
+            if not isinstance(update, dict):
+                update = updates[0] if updates else {}
+            impact = update.get("status") or item.get("status") or item.get("status_impact")
+            resolved = bool(item.get("end")) or impact == "AVAILABLE"
+            if not resolved:
+                if item.get("severity") == "high" or impact == "SERVICE_OUTAGE":
+                    status = "outage"
+                elif status != "outage":
+                    status = "degraded"
+            events.append((item, title, clean(update.get("text"), 360),
+                           epoch(item.get("modified")) or epoch(item.get("end")) or epoch(item.get("begin")),
+                           "resolved" if resolved else "active"))
+    else:
+        summary = sources.get(provider + "_summary")
+        summary = summary if isinstance(summary, dict) else {}
+        indicator = summary.get("status")
+        if isinstance(indicator, dict):
+            status = {"none": "operational", "minor": "degraded", "maintenance": "degraded",
+                      "major": "outage", "critical": "outage"}.get(clean(indicator.get("indicator")), "offline")
+        history = sources.get(provider + "_incidents")
+        incidents = rows(history.get("incidents")) if isinstance(history, dict) else []
+        for item in rows(summary.get("incidents")) + incidents:
+            updates = rows(item.get("incident_updates"))
+            text = clean(updates[0].get("body"), 360) if updates else ""
+            events.append((item, clean(item.get("name")), text,
+                           epoch(item.get("updated_at")) or epoch(item.get("created_at")),
+                           clean(item.get("status"), 32)))
+    unique = {}
+    for item, title, text, at, state in events:
+        if not title or at is None:
+            continue
+        key = clean(item.get("id"), 80)
+        url = root + "incidents/" + key if re.fullmatch(r"[a-zA-Z0-9_-]+", key) else root
+        unique.setdefault(key or title, {"provider": provider, "kind": "official_status", "origin": "official",
+                                         "title": title, "summary": text, "status": state,
+                                         "occurredAt": at, "sourceUrl": url})
+    return status, sorted(unique.values(), key=lambda e: e["occurredAt"], reverse=True)[:12]
+
+
+def fetch_all(force=False, *, fetcher=None, reader=None):
+    sources, personal, error = collect_sources(force, fetcher or fetch_json, reader or read_usage)
     now = int(time.time())
-    return {**report, "checkedAt": now, "forecast": read_forecast(now)}
+    feed = sources.get("feed")
+    if not isinstance(feed, dict) or feed.get("ok") is not True or count(feed.get("schema_version")) != 1:
+        feed = {}
+    rules = feed.get("providers")
+    events = list(cloud_items(feed.get("events"), now))
+    forecasts = list(cloud_items(feed.get("forecasts"), now, forecast=True))
+    providers = {}
+    for vendor, (products, cadence, link) in BASELINE.items():
+        status, recent = official(vendor, sources)
+        events.extend(recent)
+        rule = rules.get(vendor) if isinstance(rules, dict) else None
+        rule = rule if isinstance(rule, dict) else {}
+        providers[vendor] = {"name": {"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google"}[vendor],
+                             "products": products, "status": status, "statusUrl": f"https://{HOSTS[vendor]}/",
+                             "resetCadence": clean(rule.get("reset_cadence_en")) or cadence,
+                             "resetCadenceZh": clean(rule.get("reset_cadence_zh")), "sourceUrl": link}
+    daily = google_reset(now)
+    providers["google"].update(daily)
+    forecasts = [f for f in forecasts if not (f["provider"] == "google" and f["kind"] == "scheduled_reset"
+                                             and f["expectedAt"] == daily["nextResetAt"])]
+    forecasts.append({"provider": "google", "kind": "scheduled_reset", "origin": "daily",
+                      "title": BASELINE["google"][1], "expectedAt": daily["nextResetAt"],
+                      "sourceUrl": BASELINE["google"][2]})
+    forecast = read_forecast(now)
+    if forecast:
+        forecasts.append({"provider": "openai", "kind": "scheduled_reset", "origin": "file",
+                          "expectedAt": forecast["predictedAt"], "expiresAt": forecast["expiresAt"]})
+    if error:
+        local = {"available": False, "errorCode": error}
+    else:
+        main = personal["rateLimits"]
+        local = {"available": True, **main, "rateLimitResetCredits": personal["resetCredits"]}
+        for key in ("primary", "secondary"):
+            data = main[key]
+            if data and (data["resetsAt"] or 0) > now:
+                forecasts.append({"provider": "openai", "kind": "scheduled_reset", "origin": "personal",
+                                  "window": key, "windowDurationMins": data["windowDurationMins"],
+                                  "expectedAt": data["resetsAt"]})
+    return {"ok": True, "checkedAt": now, "cloudAvailable": bool(feed), "providers": providers,
+            "events": sorted(events, key=lambda e: e["occurredAt"], reverse=True),
+            "dailyForecast": sorted(forecasts, key=lambda f: f.get("expectedAt") or now),
+            "localCodex": local, "forecast": forecast, **personal}
 
 
 def answer(request):
@@ -302,11 +574,12 @@ def answer(request):
     if method == "tools/list":
         return {"tools": [TOOL]}
     if method == "tools/call" and params.get("name") == TOOL["name"]:
-        if params.get("arguments", {}) != {}:
-            return {"isError": True, "content": [{"type": "text", "text": "No arguments expected."}]}
-        report = collect()
-        return {"content": [{"type": "text", "text": json.dumps(report)}],
-                "structuredContent": report, "isError": "error" in report}
+        args = params.get("arguments", {})
+        if not isinstance(args, dict) or set(args) - {"force"} or type(args.get("force", False)) is not bool:
+            return {"isError": True, "content": [{"type": "text", "text": "Only an optional boolean force is accepted."}]}
+        report = fetch_all(force=args.get("force", False))
+        return {"content": [{"type": "text", "text": json.dumps(report, ensure_ascii=False, separators=(",", ":"))}],
+                "structuredContent": report, "isError": False}
 
 
 def main():

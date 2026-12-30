@@ -78,9 +78,16 @@ class StdioTests(unittest.TestCase):
         cli.write_text("#!" + sys.executable + "\n" + FAKE_CLI)
         cli.chmod(0o700)
         env = patch.dict(os.environ, HOME=str(self.root), PATH=str(self.root),
-                         MODE="ok", PAYLOAD=json.dumps(PAYLOAD))
+                         MODE="ok", PAYLOAD=json.dumps(PAYLOAD), CODEX_RESET_FORECAST_FILE="",
+                         MAGVAULT_QUOTA_RESET_FEED_URL=server.FEED_URL)
         env.start()
         self.addCleanup(env.stop)
+        cache = patch.object(server, "CACHE", {})
+        cache.start()
+        self.addCleanup(cache.stop)
+        public = patch.object(server, "fetch_json", side_effect=OSError("offline"))
+        self.fetch = public.start()
+        self.addCleanup(public.stop)
 
     def test_handshake_and_cleanup(self):
         real = subprocess.Popen
@@ -111,20 +118,50 @@ class StdioTests(unittest.TestCase):
         with patch.object(server, "read_usage", side_effect=server.UsageError("timeout")), \
                 patch.object(server.time, "time", return_value=NOW):
             reply = server.answer({"method": "tools/call", "params": {"name": "codex_rate_limits"}})
-        self.assertTrue(reply["isError"])
-        self.assertEqual(reply["structuredContent"]["error"], "timeout")
-        self.assertEqual(reply["structuredContent"]["forecast"]["predictedAt"], NOW + 30)
+        self.assertFalse(reply["isError"])
+        report = reply["structuredContent"]
+        self.assertEqual(report["localCodex"], {"available": False, "errorCode": "timeout"})
+        self.assertEqual(report["forecast"]["predictedAt"], NOW + 30)
+        self.assertIn("file", [item["origin"] for item in report["dailyForecast"]])
 
     def test_safe_errors(self):
         for mode, expected in [("bad", "invalid"), ("eof", "unavailable"),
                                ("auth", "auth"), ("rpc", "unavailable")]:
             with self.subTest(mode=mode):
                 os.environ["MODE"] = mode
-                report = server.collect()
-                self.assertEqual(report["error"], expected)
+                report = server.fetch_all()
+                self.assertEqual(report["localCodex"], {"available": False, "errorCode": expected})
                 self.assertNotIn(MARKER, json.dumps(report))
         (self.root / "codex").unlink()
-        self.assertEqual(server.collect()["error"], "missing")
+        with patch.object(server, "find_codex", return_value=None):
+            self.assertEqual(server.fetch_all()["localCodex"]["errorCode"], "missing")
+
+    def test_public_feed_and_refresh(self):
+        sources = server.public_sources()
+        event = {"provider": "openai", "kind": "promo_boost", "status": "active",
+                 "title_en": "Double usage", "occurred_at": NOW - 60}
+        data = {
+            sources["feed"]: {"ok": True, "schema_version": 1,
+                              "events": [event, {**event, "expires_at": NOW}]},
+            sources["anthropic_summary"]: {"status": {"indicator": "minor"}},
+            sources["openai_summary"]: {"status": {"indicator": "none"}},
+            sources["google"]: [{"external_desc": "Gemini", "begin": NOW - 5, "severity": "high"}],
+        }
+        self.fetch.side_effect = data.get
+        with patch.object(server.time, "time", return_value=NOW):
+            report = server.fetch_all()
+            self.assertTrue(report["cloudAvailable"])
+            self.assertEqual({key: value["status"] for key, value in report["providers"].items()},
+                             {"anthropic": "degraded", "openai": "operational", "google": "outage"})
+            self.assertEqual([e["title"] for e in report["events"]], ["Gemini", "Double usage"])
+            self.assertTrue(report["localCodex"]["available"])
+            os.environ["MODE"] = "auth"
+            self.assertEqual(server.fetch_all()["localCodex"]["errorCode"], "auth")
+            self.assertEqual(self.fetch.call_count, len(sources))
+            reply = server.answer({"method": "tools/call", "params": {
+                "name": "codex_rate_limits", "arguments": {"force": True}}})
+            self.assertFalse(reply["isError"])
+            self.assertEqual(self.fetch.call_count, 2 * len(sources))
 
     def test_mcp_framing(self):
         def frame(i, method, **params):
@@ -143,7 +180,9 @@ class StdioTests(unittest.TestCase):
         os.environ["PAYLOAD"] = json.dumps({
             **PAYLOAD, "rateLimitResetCredits": {**SUMMARY, "credits": [credit]},
         })
-        proc = subprocess.run([sys.executable, "-B", str(HERE / "server.py")],
+        # Exercise the real stdio loop without contacting public endpoints.
+        start = "import server; server.fetch_json = lambda url: None; server.main()"
+        proc = subprocess.run([sys.executable, "-B", "-c", start], cwd=HERE,
                               input="\n".join(lines) + "\n", text=True, capture_output=True,
                               check=True, timeout=3)
         self.assertEqual(proc.stderr, "")
@@ -260,10 +299,10 @@ class NormalizationTests(unittest.TestCase):
                      "opt in with CODEX_RESET_LIVE=1 and install Codex CLI")
 class LiveTests(unittest.TestCase):
     def test_account_shape(self):
-        report = server.collect()
-        if report.get("error") == "auth":
+        report = server.fetch_all(fetcher=lambda url: None)
+        if report["localCodex"].get("errorCode") == "auth":
             self.skipTest("Codex sign-in required")
-        self.assertIsNone(report.get("error"))
+        self.assertTrue(report["localCodex"]["available"], report["localCodex"].get("errorCode"))
         self.assertTrue(isinstance(report.get("rateLimits"), dict))
         self.assertTrue(isinstance(report.get("rateLimitsByLimitId"), dict))
         for key in ("primary", "secondary"):

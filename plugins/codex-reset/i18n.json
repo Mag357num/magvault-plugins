@@ -1,62 +1,62 @@
 {
   "zh-CN": {
-    "displayName": "Codex 额度重置",
-    "description": "查看 Codex 剩余额度、重置时间和可用重置次数。"
+    "displayName": "AI 额度重置",
+    "description": "跟踪 Anthropic、OpenAI 和 Google 的额度重置动态、服务状态和每日预测，查看本机 Codex 用量。"
   },
   "zh-TW": {
-    "displayName": "Codex 額度重設",
-    "description": "查看 Codex 剩餘額度、重設時間和可用重設次數。"
+    "displayName": "AI 額度重設",
+    "description": "追蹤 Anthropic、OpenAI 和 Google 的額度重設消息、服務狀態與每日預測，查看本機 Codex 用量。"
   },
   "ru": {
-    "displayName": "Сброс лимитов Codex",
-    "description": "Остаток лимитов Codex, время обновления и число доступных сбросов."
+    "displayName": "Сброс лимитов ИИ",
+    "description": "Следите за сбросом лимитов и состоянием сервисов Anthropic, OpenAI и Google. Смотрите ежедневные прогнозы и расход лимитов Codex на этом устройстве."
   },
   "ar": {
-    "displayName": "إعادة ضبط حدود Codex",
-    "description": "تابع حصة Codex المتبقية ومواعيد إعادة الضبط وعدد مرات إعادة الضبط المتاحة."
+    "displayName": "تجديد حصص الذكاء الاصطناعي",
+    "description": "تابع تجديد الحصص وحالة خدمات Anthropic وOpenAI وGoogle والتوقعات اليومية، واطّلع على استخدام Codex على هذا الجهاز."
   },
   "fa": {
-    "displayName": "بازنشانی سهمیهٔ Codex",
-    "description": "سهمیهٔ باقی‌ماندهٔ Codex، زمان بازنشانی و تعداد بازنشانی‌های در دسترس را ببینید."
+    "displayName": "بازنشانی سهمیهٔ هوش مصنوعی",
+    "description": "بازنشانی سهمیه و وضعیت سرویس‌های Anthropic، OpenAI و Google، پیش‌بینی‌های روزانه و میزان استفاده از Codex در این دستگاه را دنبال کنید."
   },
   "ko": {
-    "displayName": "Codex 한도 초기화",
-    "description": "Codex 잔여 사용량, 초기화 시간 및 사용 가능한 초기화 횟수를 확인합니다."
+    "displayName": "AI 한도 초기화",
+    "description": "Anthropic, OpenAI, Google의 한도 초기화 소식과 서비스 상태, 일일 예측 및 이 기기의 Codex 사용량을 확인하세요."
   },
   "es": {
-    "displayName": "Restablecimiento de Codex",
-    "description": "Consulta la cuota restante de Codex, cuándo se renueva y cuántos restablecimientos hay disponibles."
+    "displayName": "Renovación de cuotas de IA",
+    "description": "Consulta la renovación de cuotas y el estado de los servicios de Anthropic, OpenAI y Google, las previsiones diarias y el uso de Codex en este dispositivo."
   },
   "my": {
-    "displayName": "Codex ကန့်သတ်ချက် ပြန်သတ်မှတ်ခြင်း",
-    "description": "Codex လက်ကျန်ပမာဏ၊ ပြန်သတ်မှတ်မည့်အချိန်နှင့် ပြန်သတ်မှတ်နိုင်သည့် အကြိမ်ရေကို ကြည့်ပါ။"
+    "displayName": "AI အသုံးပြုခွင့် ပြန်လည်သတ်မှတ်ခြင်း",
+    "description": "Anthropic၊ OpenAI နှင့် Google တို့၏ အသုံးပြုခွင့် ပြန်လည်သတ်မှတ်ချိန်၊ ဝန်ဆောင်မှုအခြေအနေ၊ နေ့စဉ်ခန့်မှန်းချက်နှင့် ဤစက်ပေါ်ရှိ Codex သုံးစွဲမှုကို ကြည့်ပါ။"
   },
   "be": {
-    "displayName": "Скід лімітаў Codex",
-    "description": "Правярайце рэшту лімітаў Codex, час абнаўлення і колькасць даступных скідаў."
+    "displayName": "Скід лімітаў ШІ",
+    "description": "Сачыце за скідам лімітаў і станам сэрвісаў Anthropic, OpenAI і Google. Праглядайце штодзённыя прагнозы і выкарыстанне Codex на гэтай прыладзе."
   },
   "ps": {
-    "displayName": "د Codex د ونډې بیا تنظیم",
-    "description": "د Codex پاتې ونډه، د بیا تنظیم وخت او د شته بیا تنظیمونو شمېر وګورئ."
+    "displayName": "د مصنوعي ځیرکتیا د ونډې بیا تنظیم",
+    "description": "د Anthropic، OpenAI او Google د ونډو بیا تنظیم، د خدمتونو وضعیت، ورځنۍ وړاندوینې او پر دې وسیله د Codex کارونه وګورئ."
   },
   "prs": {
-    "displayName": "تنظیم مجدد سهمیهٔ Codex",
-    "description": "سهمیهٔ باقی‌ماندهٔ Codex، زمان تنظیم مجدد و تعداد دفعات در دسترس را ببینید."
+    "displayName": "تنظیم مجدد سهمیهٔ هوش مصنوعی",
+    "description": "زمان تنظیم مجدد سهمیه و وضعیت خدمات Anthropic، OpenAI و Google، پیش‌بینی‌های روزانه و میزان استفاده از Codex در این دستگاه را ببینید."
   },
   "am": {
-    "displayName": "የCodex ገደብ እድሳት",
-    "description": "የቀረውን የCodex ኮታ፣ የሚታደስበትን ጊዜ እና ያሉትን የእድሳት ዕድሎች ይመልከቱ።"
+    "displayName": "የAI ኮታ እድሳት",
+    "description": "የAnthropic፣ OpenAI እና Google ኮታ እድሳትን፣ የአገልግሎት ሁኔታን፣ ዕለታዊ ትንበያዎችን እና በዚህ መሣሪያ ላይ ያለውን የCodex አጠቃቀም ይመልከቱ።"
   },
   "so": {
-    "displayName": "Cusboonaysiinta xadka Codex",
-    "description": "Eeg qoondada Codex ee hadhay, waqtiga cusboonaysiinta iyo tirada cusboonaysiinta la heli karo."
+    "displayName": "Cusboonaysiinta qoondada AI",
+    "description": "La soco cusboonaysiinta qoondada iyo xaaladda adeegyada Anthropic, OpenAI iyo Google, saadaasha maalinlaha ah iyo isticmaalka Codex ee qalabkan."
   },
   "ti": {
-    "displayName": "ምሕዳስ ገደብ Codex",
-    "description": "ዝተረፈ ናይ Codex ብጽሒት፣ ግዜ ምሕዳስን ዝርከብ ብዝሒ ዕድላት ምሕዳስን ርአ።"
+    "displayName": "ምሕዳስ ብጽሒት AI",
+    "description": "ምሕዳስ ብጽሒትን ኩነታት ኣገልግሎትን Anthropic፣ OpenAIን Googleን፣ መዓልታዊ ትንበያን ኣብዚ መሳርሒ ዘሎ ኣጠቓቕማ Codexን ተኸታተል።"
   },
   "fr": {
-    "displayName": "Renouvellement des quotas Codex",
-    "description": "Consultez le quota restant de Codex, les dates de renouvellement et le nombre de réinitialisations disponibles."
+    "displayName": "Renouvellement des quotas d’IA",
+    "description": "Suivez le renouvellement des quotas et l’état des services d’Anthropic, d’OpenAI et de Google, les prévisions quotidiennes et l’utilisation de Codex sur cet appareil."
   }
 }
