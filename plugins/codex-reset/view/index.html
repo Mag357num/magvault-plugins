@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bonus Quota Reset Forecast</title>
+  <title>Bonus Reset Forecast</title>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
@@ -11,7 +11,7 @@
 <main>
   <header class="row">
     <div>
-      <h1 id="title">Bonus Quota Reset Forecast</h1>
+      <h1 id="title">Bonus Reset Forecast</h1>
       <p id="subtitle"></p>
     </div>
     <div class="line">
@@ -45,6 +45,7 @@
     <section>
       <div class="row">
         <h2 id="calendar-title"></h2>
+        <button type="button" id="account-dates" hidden></button>
         <div class="line">
           <button id="prev" type="button">‹</button>
           <b id="month" aria-live="polite"></b>
@@ -53,8 +54,18 @@
       </div>
       <div id="calendar"></div>
       <div id="legend" class="line"></div>
+      <div id="day-detail" aria-live="polite" hidden></div>
     </section>
   </div>
+  <section id="accounts-panel" hidden>
+    <div class="row">
+      <h2 id="accounts-title"></h2>
+      <div class="line" id="account-summary"></div>
+    </div>
+    <div class="account-grid" id="accounts"></div>
+    <p id="other-instances" hidden></p>
+    <p id="state-error" role="status" hidden></p>
+  </section>
   <section>
     <div class="row"><h2 id="events-title"></h2><button id="date-filter" hidden></button></div>
     <div id="filters" class="line chips" role="group"></div>

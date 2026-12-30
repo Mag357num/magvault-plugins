@@ -1,28 +1,268 @@
-"""Offline protocol tests. Set CODEX_RESET_LIVE=1 for a read-only CLI smoke test."""
+"""Offline snapshots, deadlines, credential sanitation and expiry."""
+import base64
+import hashlib
+from urllib.error import HTTPError
+import importlib.util
 import json
 import os
 import re
-import shutil
 import subprocess
+from pathlib import Path
 import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import Mock, patch
 
-import server as reset
-
+import shutil
 ROOT = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("reset", ROOT / "server.py")
+reset = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(reset)
 
 
 class ResetTests(unittest.TestCase):
     def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.real_home = os.environ.get("HOME", "")
+        reset.ACCOUNT_CACHE.clear()
+        self.addCleanup(reset.ACCOUNT_CACHE.clear)
         reset.CACHE.clear()
         self.addCleanup(reset.CACHE.clear)
         env = patch.dict(os.environ, {"MAGVAULT_QUOTA_RESET_FEED_URL": reset.FEED_URL,
-                                      "CODEX_RESET_FORECAST_FILE": ""})
+                                      "HOME": str(self.home), "CODEX_RESET_FORECAST_FILE": "", "T3CODE_HOME": "", "CODEX_HOME": "",
+                                      "AGY_UNIFIED_LOGIN": "", "CLAUDE_CONFIG_DIR": ""})
         env.start()
         self.addCleanup(env.stop)
 
+
+    def settings(self, instances):
+        folder = self.home / ".t3/userdata"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "settings.json").write_text(json.dumps({"providerInstances": instances}))
+        return folder
+
+    def report(self, **kwargs):
+        return reset.fetch_all(fetcher=lambda _: {}, **kwargs)
+
+    def test_multi_account_identity_and_codex_projection(self):
+        root = self.settings({
+            "codex": {"driver": "codex", "displayName": "private@example.invalid"},
+            "second": {"driver": "codex", "displayName": "VM"},
+            "third": {"driver": "codex", "displayName": " MP ", "config": {"homePath": "~/other"}},
+            "one": {"driver": "antigravity"}, "two": {"driver": "claudeAgent"},
+            "thirdParty": {"driver": "acpRegistry", "displayName": "deepseek"},
+            "disabled": {"driver": "codex", "enabled": False},
+        })
+        folder = self.home / ".codex"
+        folder.mkdir()
+        payload = {"https://api.openai.com/auth": {"chatgpt_plan_type": "prolite",
+            "chatgpt_subscription_active_start": 123, "chatgpt_subscription_active_until": 456,
+            "chatgpt_subscription_last_checked": 150, "chatgpt_account_id": "private"},
+            "sub": "private", "email": "private@example.invalid"}
+        jwt = "header." + base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=") + ".sig"
+        (folder / "auth.json").write_text(json.dumps({"tokens": {"id_token": jwt}}))
+        reader = Mock(return_value={"rateLimits": {"primary": {"usedPercent": 20, "resetsAt": 300},
+                      "secondary": {"usedPercent": 0}}, "resetCredits": {"availableCount": 3}})
+        with patch.object(reset, "read_usage", return_value=reader.return_value) as extra:
+            result = self.report(reader=reader)
+        self.assertEqual(reader.call_count, 1)
+        self.assertEqual({c.kwargs["codex_home"] for c in extra.call_args_list},
+                         {root / "providers/codex/second/shadow", self.home / "other"})
+        self.assertEqual(result["accountsSource"], "t3")
+        first, second, third, agy, claude = result["accounts"]
+        self.assertEqual([a["label"] for a in (first, second, third)], ["Codex", "Codex #2", "MP"])
+        self.assertEqual(first["accountKey"], hashlib.sha256(b"t3:codex:codex").hexdigest()[:16])
+        self.assertEqual(first["subscription"], dict(status="official", startedAt=123, expiresAt=456, planType="prolite"))
+        self.assertEqual(first["subscriptionLastChecked"], 150)
+        self.assertEqual(first["resetCredits"]["availableCount"], 3)
+        self.assertTrue(first["windows"][1]["idle"])
+        self.assertEqual(first["windows"][0]["remainingPercent"], 80)
+        self.assertEqual([agy["status"], claude["status"]], ["unauthenticated"] * 2)
+        self.assertEqual([a["label"] for a in result["otherInstances"]], ["deepseek"])
+        self.assertFalse(any(v in str(result) for v in (jwt, "private", str(self.home), "chatgpt_account_id")))
+
+    def test_local_discovery_and_unsafe_paths(self):
+        with patch.object(reset, "find_agy", return_value=None), patch.object(reset, "find_codex", return_value=None):
+            self.assertEqual(reset.discover_accounts(), ("none", [], []))
+            for file in (".codex/auth.json", ".claude.json", ".gemini/antigravity-cli/" + reset.AGY_TOKEN):
+                path = self.home / file
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("{}")
+            with patch.object(reset, "find_agy", return_value="agy"):
+                source, specs, _ = reset.discover_accounts()
+                self.assertEqual((source, len(specs)), ("local", 3))
+        root = self.settings({"..": {"driver": "codex"}, "a": {"driver": "codex", "config": {"homePath": "~/../a"}},
+                              **{str(i): {"driver": "cursor"} for i in range(35)}})
+        _, specs, others = reset.discover_accounts()
+        self.assertEqual(len(others), 32)
+        self.assertTrue(all(folder is None for _, folder, _ in specs))
+        p = root / "settings.json"
+        p.rename(root / "backup")
+        p.symlink_to(root / "backup")
+        self.assertEqual(reset.discover_accounts(), ("none", [], []))
+        self.assertEqual(reset.read_private(root / "backup", 3), (None, None))
+        for label in ("x\u202ey", "x\ny", "http://test", "a" * 33, "1234567890abcdef", "guest", "a/b"):
+            self.assertEqual(reset.account_label(label, "Safe"), "Safe")
+
+    def test_unsafe_auth_and_credential_links_are_never_probed(self):
+        self.settings({"codex": {"driver": "codex"}, "claude": {"driver": "claudeAgent"}})
+        outside = self.home / "outside"
+        outside.write_text("{}")
+        for file in (".codex/auth.json", ".claude/.credentials.json"):
+            path = self.home / file
+            path.parent.mkdir()
+            path.symlink_to(outside)
+        reader, fetch = Mock(), Mock()
+        result = self.report(reader=reader, claude_fetcher=fetch)
+        reader.assert_not_called()
+        fetch.assert_not_called()
+        self.assertEqual([a["errorCode"] for a in result["accounts"]], ["invalid", "auth"])
+        self.assertEqual(reset.clean("private@example.invalid"), "")
+        self.assertEqual(reset.clean("@ajambrosino"), "@ajambrosino")
+
+    def test_parallel_probes_keep_public_data_on_one_failure(self):
+        from threading import Barrier
+        self.settings({"codex": {"driver": "codex"}, "c": {"driver": "claudeAgent"}})
+        path = self.home / ".claude/.credentials.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps({"claudeAiOauth": {"accessToken": "sample"}}))
+        barrier = Barrier(2, timeout=1)
+        def reader():
+            barrier.wait()
+            return {"rateLimits": {"primary": {"usedPercent": 21}}}
+        def claude(_):
+            barrier.wait()
+            raise TimeoutError("private")
+        result = reset.fetch_all(reader=reader, claude_fetcher=claude, fetcher=lambda _: {"ok": True, "schema_version": 1})
+        self.assertTrue(result["cloudAvailable"])
+        self.assertTrue(result["localCodex"]["available"])
+        self.assertEqual(result["accounts"][1]["errorCode"], "timeout")
+        self.assertFalse("private" in str(result))
+
+    def test_agy_unified_cache_and_signout(self):
+        root = self.settings({"a": {"driver": "antigravity"}})
+        folder = root / "providers/antigravity" / hashlib.sha256(b"a").hexdigest() / "antigravity-acp"
+        folder.mkdir(parents=True)
+        legacy = folder / reset.AGY_TOKEN
+        unified = folder / (reset.AGY_TOKEN + "-unified")
+        marker = folder / (unified.name + "-session")
+        legacy.write_text("old")
+        unified.write_text("private")
+        marker.touch()
+        buckets = [{"id": "gemini-weekly", "remaining_fraction": .55, "reset_time": "2030-01-01T00:00:00Z"},
+                   {"id": "3p-5h", "remaining_fraction": 1}, {"id": "bad@private", "remaining_fraction": .4}]
+        runner = Mock(return_value={"command": {"data": {"groups": [{"buckets": buckets}]}}})
+        def get(force=False):
+            return self.report(agy_runner=runner, force=force)["accounts"][0]
+        windows = get()["windows"]
+        self.assertEqual([w["group"] for w in windows], ["gemini", "3p"])
+        self.assertEqual(windows[0]["remainingPercent"], 55)
+        self.assertTrue(windows[1]["idle"])
+        self.assertEqual(runner.call_args.args[0], unified.name)
+        get()
+        self.assertEqual(runner.call_count, 1)
+        unified.write_text("changed")
+        get()
+        self.assertEqual(runner.call_count, 2)
+        get(True)
+        self.assertEqual(runner.call_count, 3)
+        with patch.object(reset.time, "monotonic", return_value=reset.time.monotonic() + reset.CACHE_TTL + 1):
+            get()
+        self.assertEqual(runner.call_count, 4)
+        with patch.dict(os.environ, AGY_UNIFIED_LOGIN="0"):
+            get()
+        self.assertEqual(runner.call_args.args[0], legacy.name)
+        runner.return_value = {"message": "Contact your administrator for usage details"}
+        self.assertEqual(get(True)["status"], "unsupported")
+        legacy.unlink()
+        marker.unlink()
+        self.assertEqual(get()["status"], "unauthenticated")
+        self.assertFalse(reset.ACCOUNT_CACHE)
+
+    def test_agy_temporary_profile_and_timeout(self):
+        name = reset.AGY_TOKEN + "-unified"
+        proc = Mock()
+        proc.communicate.side_effect = [subprocess.TimeoutExpired("agy", 10), (b"", None)]
+        def launch(cmd, **kwargs):
+            folder = Path(kwargs["env"]["HOME"])
+            token = folder / ".gemini/antigravity-cli" / name
+            self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(token.stat().st_mode & 0o777, 0o600)
+            self.assertTrue(token.with_name(name + "-session").is_file())
+            self.assertTrue(kwargs["start_new_session"])
+            self.assertEqual(cmd[1:], ["usage", "--json"])
+            proc.folder, proc.pid = folder, 99
+            return proc
+        with patch.object(reset, "find_agy", return_value="agy"), patch.object(reset.subprocess, "Popen", launch), \
+                patch.object(reset.os, "killpg") as kill, self.assertRaisesRegex(reset.UsageError, "timeout"):
+            reset.run_agy(name, b"sample")
+        kill.assert_called_once_with(99, reset.signal.SIGKILL)
+        self.assertFalse(proc.folder.exists())
+
+    def test_claude_usage_cache_auth_and_projection(self):
+        self.settings({"c": {"driver": "claudeAgent"}})
+        folder = self.home / ".claude"
+        folder.mkdir()
+        metadata = self.home / ".claude.json"
+        account = dict(subscriptionCreatedAt="2025-01-01T00:00:00Z", billingType="stripe_subscription",
+                       accountUuid="private", organizationUuid="private", email="private@example.invalid")
+        metadata.write_text(json.dumps({"oauthAccount": account}))
+        credentials = folder / ".credentials.json"
+        def login(token, expires):
+            credentials.write_text(json.dumps({"claudeAiOauth": dict(subscriptionType="max", accessToken=token,
+                                                                     expiresAt=expires, refreshToken="private")}))
+        login("private", 4102444800000)
+        fetch = Mock(return_value={"five_hour": {"utilization": 31.7, "resets_at": 300},
+                                   "seven_day": {"utilization": 120}, "seven_day_sonnet": {"utilization": 1},
+                                   "limits": [{"kind": "weekly_scoped", "model_display_name": "Opus", "utilization": 10},
+                                              {"kind": "weekly_scoped", "model": "private", "utilization": 90}]})
+        def get(force=False):
+            return self.report(claude_fetcher=fetch, force=force)["accounts"][0]
+        data = get()
+        self.assertEqual([w["usedPercent"] for w in data["windows"]], [32, 100, 1, 10])
+        self.assertEqual(data["subscription"], {"status": "created_only", "planType": "max",
+                         "startedAt": 1735689600, "billingType": "stripe_subscription"})
+        self.assertFalse("private" in str(data) + str(reset.ACCOUNT_CACHE))
+        account["claudeCodeTrialEndsAt"] = 1800000000
+        metadata.write_text(json.dumps({"oauthAccount": account}))
+        self.assertEqual(get()["subscription"]["status"], "official_trial")
+        self.assertEqual(fetch.call_count, 1)
+        login("changed", 4102444800000)
+        get()
+        self.assertEqual(fetch.call_count, 2)
+        login("changed", 10)
+        self.assertEqual(get()["errorCode"], "auth")
+        self.assertEqual(fetch.call_count, 2)
+        login("private", 4102444800000)
+        for status in (401, 403):
+            fetch.side_effect = HTTPError("", status, "private", {}, None)
+            data = get(True)
+            self.assertEqual(data["errorCode"], "auth")
+            self.assertFalse("private" in str(data))
+        credentials.unlink()
+        self.assertEqual(get()["status"], "unauthenticated")
+        self.assertFalse(reset.ACCOUNT_CACHE)
+
+    def test_claude_endpoint_isolation(self):
+        url = "https://api.anthropic.com/api/oauth/usage"
+        self.assertNotIn("api.anthropic.com", reset.FETCH_HOSTS)
+        with self.assertRaises(ValueError):
+            reset.fetch_json(url)
+        with patch.object(reset, "build_opener") as opener, patch.object(reset, "getproxies", return_value={}):
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = b"{}"
+            reset.fetch_claude_oauth_usage("sample")
+            call = opener.return_value.open.call_args
+            self.assertEqual(call.args[0].full_url, url)
+            self.assertEqual(call.kwargs["timeout"], 6)
+            self.assertIsInstance(opener.call_args.args[0], reset.NoRedirects)
+            self.assertEqual({k.lower() for k, _ in call.args[0].header_items()},
+                             {"authorization", "anthropic-beta", "user-agent", "accept"})
+            response.read.assert_called_once_with((1 << 20) + 1)
+            with patch.object(reset, "getproxies", return_value={"https": "http://x:y@localhost"}), \
+                    self.assertRaises(reset.UsageError):
+                reset.fetch_claude_oauth_usage("sample")
 
     def test_recognized_measurements_required(self):
         for data in (None, {}, {"rateLimits": {}}, {"rateLimits": {"primary": {"usedPercent": True}}},
@@ -272,7 +512,6 @@ class ResetTests(unittest.TestCase):
                 path.rename(path.with_suffix(".backup"))
                 path.symlink_to(path.with_suffix(".backup"))
                 self.assertIsNone(reset.read_forecast(10))
-
 
 @unittest.skipUnless(os.environ.get("CODEX_RESET_LIVE") == "1" and shutil.which("codex"),
                      "opt in with CODEX_RESET_LIVE=1 and install Codex CLI")

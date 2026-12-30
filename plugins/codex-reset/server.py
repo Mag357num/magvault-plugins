@@ -2,6 +2,12 @@
 """Combine public bonus quota forecasts and history with optional local usage over MCP."""
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import ExitStack
+import base64
+import hashlib
+import math
+from tempfile import TemporaryDirectory
+from threading import Lock
+from urllib.error import HTTPError
 import json
 import os
 import re
@@ -18,11 +24,11 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, getproxies
 from statistics import median
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 CLIENT = {"name": "codex-reset", "version": VERSION}
 TOOL = {
     "name": "codex_rate_limits",
-    "description": "Read OpenAI, Anthropic and Google bonus reset forecasts, reset credits, temporary boosts, compensation history and optional local Codex usage.",
+    "description": "Read OpenAI, Anthropic and Google bonus reset forecasts, reset credits, temporary boosts, compensation history and recurring resets and subscription dates for local T3 and CLI accounts.",
     "inputSchema": {"type": "object", "properties": {"force": {"type": "boolean"}}, "additionalProperties": False},
     "annotations": {"readOnlyHint": True},
 }
@@ -105,12 +111,14 @@ def find_codex():
     return shutil.which("codex", path=os.pathsep.join(map(str, dirs)))
 
 
-def read_usage(timeout=7):
+def read_usage(timeout=7, *, codex_home=None):
     binary = find_codex()
     if not binary:
         raise FileNotFoundError
     # Node-based launchers may also need a sibling executable.
     env = os.environ.copy()
+    if codex_home is not None:
+        env["CODEX_HOME"] = str(codex_home)
     env["PATH"] = os.path.dirname(os.path.abspath(binary)) + os.pathsep + env.get("PATH", os.defpath)
     deadline = time.monotonic() + timeout
     proc = subprocess.Popen(
@@ -325,7 +333,7 @@ def fetch_json(url):
     # urllib would automatically attach credentials embedded in a proxy address.
     if "@" in getproxies().get("https", ""):
         raise ValueError("Authenticated proxy unavailable for public reads")
-    request = Request(url, headers={"Accept": "application/json", "User-Agent": "MagVault-Quota/0.3"})
+    request = Request(url, headers={"Accept": "application/json", "User-Agent": "MagVault-Quota/0.4"})
     with build_opener(NoRedirects()).open(request, timeout=TIMEOUT) as response:
         raw = response.read(4 * 1024 * 1024 + 1)
         if len(raw) > 4 * 1024 * 1024:
@@ -342,9 +350,7 @@ def public_sources():
     return urls
 
 
-def collect_sources(force, fetcher, reader):
-    # Cache public data only. A sign-out must take effect on the next request.
-    local = POOL.submit(reader)
+def collect_sources(force, fetcher):
     started = time.monotonic()
     results, jobs = {}, {}
     for key, url in public_sources().items():
@@ -363,24 +369,387 @@ def collect_sources(force, fetcher, reader):
             else:
                 job.cancel()
             CACHE[key] = (url, started, results.get(key))
+    return results
+
+
+ACCOUNT_POOL = ThreadPoolExecutor(max_workers=12)
+ACCOUNT_CACHE = {}
+CACHE_LOCK = Lock()
+PROVIDERS = {"codex": "Codex", "claudeAgent": "Claude", "antigravity": "Antigravity"}
+AGY_TOKEN = "antigravity-oauth-token"
+PRIVATE = re.compile(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|[a-f0-9]{16,}|"
+                     r"\b(?:sk-|eyJ|ya29\.|Bearer |user[_-]|acct[_-]|oauth|token|secret)|"
+                     r"[/\\](?:home|Users)[/\\]|[A-Za-z0-9_-]{25,}", re.I)
+
+
+def mapping(value):
+    return value if isinstance(value, dict) else {}
+
+
+def safe_home(value):
+    if not isinstance(value, (str, Path)) or re.match(r"~[^/]", str(value)):
+        return None
     try:
-        data = local.result(timeout=max(0, started + 7 - time.monotonic()))
-        return results, normalize(data, int(time.time())), None
+        path = Path(value).expanduser()
+        if path.is_absolute() and ".." not in path.parts and not any(p.is_symlink() for p in (path, *path.parents)):
+            return path
+    except (OSError, RuntimeError, ValueError):
+        pass
+
+
+def read_private(path, limit=512 * 1024):
+    """Open each component without following links. Return a snapshot and its change key."""
+    if not path or not path.is_absolute() or ".." in path.parts:
+        return None, None
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        with ExitStack() as stack:
+            folder = None
+            for part in path.parent.parts:
+                folder = os.open(part, flags | os.O_DIRECTORY, dir_fd=folder)
+                stack.callback(os.close, folder)
+            fd = os.open(path.name, flags, dir_fd=folder)
+            with os.fdopen(fd, "rb") as file:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_size > limit or info.st_nlink != 1:
+                    return None, None
+                raw = file.read(limit + 1)
+                if len(raw) != info.st_size:
+                    return None, None
+                digest = hashlib.sha256(f"{info.st_mtime_ns}:{info.st_size}:".encode() + raw).digest()
+                return raw, digest
+    except (ValueError, OSError):
+        return None, None
+
+
+def decode_object(raw):
+    try:
+        return mapping(json.loads(raw)) if raw else {}
+    except (ValueError, RecursionError):
+        return {}
+
+
+def account_label(value, fallback):
+    if isinstance(value, str) and not re.search(r"[^\w .()+#-]", value):
+        value = value.strip()
+        if 0 < len(value) <= 32 and not RESERVED.search(value) and not PRIVATE.search(value):
+            return value
+    return fallback
+
+
+def discover_accounts():
+    home = Path.home()
+    root = safe_home(os.environ.get("T3CODE_HOME") or home / ".t3")
+    userdata = root / "userdata" if root else None
+    settings = userdata / "settings.json" if userdata else None
+    instances = decode_object(read_private(settings, 2 << 20)[0]).get("providerInstances")
+    codex = safe_home(os.environ.get("CODEX_HOME") or home / ".codex")
+    claude = safe_home(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")
+    agy = home / ".gemini/antigravity-cli"
+    source = "t3"
+    if not isinstance(instances, dict):
+        if not settings or os.path.lexists(settings):
+            return "none", [], []
+        source, instances = "local", {}
+        if codex and (find_codex() or (codex / "auth.json").is_file()):
+            instances["codex"] = {"driver": "codex"}
+        if claude and ((claude / ".credentials.json").is_file() or (claude / ".claude.json").is_file()
+                       or claude == home / ".claude" and (home / ".claude.json").is_file()):
+            instances["claudeAgent"] = {"driver": "claudeAgent"}
+        if find_agy() and (agy / AGY_TOKEN).is_file():
+            instances["antigravity"] = {"driver": "antigravity"}
+
+    accounts, others, labels, suffixes = [], [], set(), {}
+    for name, cfg in instances.items():
+        if not isinstance(cfg, dict) or cfg.get("enabled", True) is False:
+            continue
+        driver = cfg.get("driver")
+        if not isinstance(driver, str) or not re.fullmatch("[A-Za-z][A-Za-z0-9_-]{0,31}", driver):
+            continue
+        if RESERVED.search(driver) or PRIVATE.search(driver) or re.search(r"[\ud800-\udfff]", name):
+            continue
+        key = hashlib.sha256(f"{source}:{driver}:{name}".encode()).hexdigest()[:16]
+        if driver not in PROVIDERS and len(others) >= 32:
+            continue
+        base = account_label(cfg.get("displayName"), PROVIDERS.get(driver, driver))
+        label, index = base, suffixes.get(base, 1)
+        while label in labels:
+            index += 1
+            label = f"{base[:26]} #{index}"
+        suffixes[base] = index
+        labels.add(label)
+        identity = {"accountKey": key, "driver": driver, "label": label}
+        config = mapping(cfg.get("config"))
+        custom = config.get("homePath")
+        if driver == "codex":
+            custom = custom or config.get("shadowHomePath") or cfg.get("shadowHomePath")
+            if custom:
+                folder = safe_home(custom)
+            elif name == "codex":
+                folder = codex
+            elif name not in (".", "..") and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", name):
+                folder = safe_home(userdata / "providers/codex" / name / "shadow")
+            else:
+                folder = None
+        elif driver == "claudeAgent":
+            folder = safe_home(custom) if custom else claude
+        elif driver == "antigravity":
+            profile = hashlib.sha256(name.encode()).hexdigest()
+            folder = safe_home(agy if source == "local" else
+                               userdata / "providers/antigravity" / profile / "antigravity-acp")
+        else:
+            others.append(identity)
+            continue
+        accounts.append((identity, folder, driver == "codex" and name == "codex"))
+    return source if accounts or others or source == "t3" else "none", accounts, others
+
+
+def codex_subscription(folder):
+    path = folder / "auth.json"
+    raw, _ = read_private(path)
+    if raw is None and os.path.lexists(path):
+        # Do not let the CLI reopen an unsafe file after the local read rejected it.
+        raise UsageError("invalid")
+    tokens = mapping(decode_object(raw).get("tokens"))
+    claims = {}
+    token = tokens.get("id_token")
+    if isinstance(token, str) and token.count(".") == 2:
+        payload = token.split(".")[1]
+        try:
+            claims = mapping(decode_object(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+                             .get("https://api.openai.com/auth"))
+        except ValueError:
+            pass
+    plan = claims.get("chatgpt_plan_type")
+    until = epoch(claims.get("chatgpt_subscription_active_until"))
+    sub = {"status": "unavailable", "startedAt": epoch(claims.get("chatgpt_subscription_active_start")),
+           "planType": plan if isinstance(plan, str) and plan in PLANS else None}
+    if until is not None:
+        sub.update(status="official", expiresAt=until)
+    return sub, epoch(claims.get("chatgpt_subscription_last_checked"))
+
+
+def quota_window(key, group, kind, label, data):
+    return {"id": key, "group": group, "kind": kind, "label": label, **data,
+            "idle": data["resetsAt"] is None and data["remainingPercent"] == 100}
+
+
+def measurement(used, at, minutes, now):
+    return window({"usedPercent": max(0, min(100, round(used))), "resetsAt": at,
+                   "windowDurationMins": minutes}, now)
+
+
+def find_agy():
+    dirs = [Path.home() / ".local/bin", Path.home() / ".antigravity/bin",
+            "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin"]
+    return shutil.which("agy") or shutil.which("agy", path=os.pathsep.join(map(str, dirs)))
+
+
+def run_agy(name, raw):
+    binary = find_agy()
+    if not binary:
+        raise FileNotFoundError
+    with TemporaryDirectory() as temp:
+        target = Path(temp) / ".gemini/antigravity-cli" / name
+        target.parent.mkdir(parents=True, mode=0o700)
+        with open(target, "xb", opener=lambda p, flags: os.open(p, flags, 0o600)) as file:
+            file.write(raw)
+        if name.endswith("-unified"):
+            target.with_name(name + "-session").touch(mode=0o600)
+        env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=temp + "/.config", XDG_CACHE_HOME=temp + "/.cache")
+        proc = subprocess.Popen([binary, "usage", "--json"], cwd=temp, env=env,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, start_new_session=True)
+        try:
+            output, diagnostics = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.communicate()
+            raise UsageError("timeout") from None
+        if b"contact your administrator for usage details" in (output + diagnostics).lower():
+            raise UsageError("unsupported")
+        return decode_object(output)
+
+
+def agy_windows(result, now):
+    if "contact your administrator for usage details" in str(result).lower():
+        raise UsageError("unsupported")
+    data = mapping(mapping(mapping(result).get("command")).get("data"))
+    windows = []
+    for group in rows(data.get("groups")):
+        for row in rows(group.get("buckets")):
+            key = row.get("id", row.get("bucket_id"))
+            fraction = row.get("remaining_fraction")
+            if (not isinstance(key, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", key)
+                    or PRIVATE.search(key) or RESERVED.search(key)
+                    or type(fraction) not in (int, float) or not 0 <= fraction <= 1):
+                continue
+            family = key.split("-")[0]
+            kind, minutes = ("weekly", 10080) if key.endswith("-weekly") else (
+                ("session", 300) if key.endswith("-5h") else ("other", None))
+            value = measurement(100 - round(fraction * 100), row.get("reset_time"), minutes, now)
+            windows.append(quota_window(key, family if family in ("gemini", "3p") else "other",
+                                        kind, key, value))
+    return windows[:64]
+
+
+def fetch_claude_oauth_usage(access_token):
+    if "@" in getproxies().get("https", ""):
+        raise UsageError("unavailable")
+    request = Request("https://api.anthropic.com/api/oauth/usage", headers={
+        "Authorization": "Bearer " + access_token, "anthropic-beta": "oauth-2025-04-20",
+        "User-Agent": "claude-code/2.1.273", "Accept": "application/json"})
+    with build_opener(NoRedirects()).open(request, timeout=6) as response:
+        raw = response.read((1 << 20) + 1)
+        if len(raw) > 1 << 20:
+            raise UsageError("invalid")
+        return decode_object(raw)
+
+
+def claude_windows(result, now):
+    data = mapping(result)
+    windows = {}
+
+    def append(key, row, label):
+        used = row.get("utilization")
+        if row.get("active") is False or type(used) not in (float, int) or not math.isfinite(used):
+            return
+        short = key == "five_hour"
+        value = measurement(used, row.get("resets_at", row.get("resetsAt")), 300 if short else 10080, now)
+        windows[key] = quota_window(key, "claude", "session" if short else "weekly", label, value)
+
+    for key, label in (("five_hour", "5h"), ("seven_day", "7d"),
+                       ("seven_day_sonnet", "Sonnet"), ("seven_day_opus", "Opus")):
+        append(key, mapping(data.get(key)), label)
+    for row in rows(data.get("limits")):
+        if row.get("kind") != "weekly_scoped" or row.get("active") is False:
+            continue
+        name = (row.get("model_display_name") or row.get("modelDisplayName") or row.get("display_name")
+                or row.get("displayName") or row.get("model"))
+        if isinstance(name, str) and re.fullmatch(r"(?:Claude )?(?:Sonnet|Opus|Haiku)(?:[ .-]\d{1,2})*", name, re.I):
+            append("seven_day_" + name.lower().removeprefix("claude ").replace(" ", "_"), row, name)
+    return list(windows.values())[:64]
+
+
+def claude_subscription(folder, oauth):
+    raw = read_private(folder / ".claude.json", 2 << 20)[0]
+    if raw is None and folder == Path.home() / ".claude":
+        raw = read_private(Path.home() / ".claude.json", 2 << 20)[0]
+    meta = mapping(decode_object(raw).get("oauthAccount"))
+
+    def slug(value):
+        if (isinstance(value, str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", value)
+                and not RESERVED.search(value) and not PRIVATE.search(value)):
+            return value
+    sub = {"status": "unavailable", "planType": slug(oauth.get("subscriptionType")),
+           "billingType": slug(meta.get("billingType"))}
+    created, trial = epoch(meta.get("subscriptionCreatedAt")), epoch(meta.get("claudeCodeTrialEndsAt"))
+    if trial is not None:
+        sub.update(status="official_trial", expiresAt=trial, startedAt=created)
+    elif created is not None:
+        sub.update(status="created_only", startedAt=created)
+    return sub, slug(meta.get("organizationType"))
+
+
+def cached_windows(key, digest, force, probe):
+    # Retain only projected numeric windows, never a credential or a raw CLI/API response.
+    with CACHE_LOCK:
+        cached = ACCOUNT_CACHE.pop(key, None)
+        if not digest:
+            raise UsageError("auth")
+        if cached and not force and cached[0] == digest and time.monotonic() - cached[1] < CACHE_TTL:
+            ACCOUNT_CACHE[key] = cached
+            return cached[2]
+    windows = probe()
+    if not windows:
+        raise UsageError("invalid")
+    with CACHE_LOCK:
+        ACCOUNT_CACHE[key] = (digest, time.monotonic(), windows)
+    return windows
+
+
+def failure(account, code):
+    status = {"auth": "unauthenticated", "unsupported": "unsupported"}.get(code, "error")
+    return {**account, "status": status, "errorCode": code}, {}
+
+
+def empty_account(identity):
+    return {**identity, "status": "ok", "windows": [], "subscription": {"status": "unavailable"}}
+
+
+def probe_account(spec, force, reader, claude_fetcher, agy_runner):
+    identity, folder, primary = spec
+    account = empty_account(identity)
+    key, driver = identity["accountKey"], identity["driver"]
+    now = int(time.time())
+    try:
+        if folder is None:
+            return failure(account, "invalid")
+        if driver == "codex":
+            sub, checked = codex_subscription(folder)
+            account.update(subscription=sub, subscriptionLastChecked=checked)
+            data = reader() if primary and reader else read_usage(codex_home=folder)
+            personal = normalize(data, int(time.time()))
+            main = personal["rateLimits"]
+            sub["planType"] = sub["planType"] or main["planType"]
+            account.update(credits=main["credits"], resetCredits=personal["resetCredits"])
+            for name, kind, label in (("primary", "session", "5h"), ("secondary", "weekly", "7d")):
+                if main[name]:
+                    account["windows"].append(quota_window(name, "codex", kind, label, main[name]))
+            return account, personal
+        if driver == "antigravity":
+            name = AGY_TOKEN
+            if os.environ.get("AGY_UNIFIED_LOGIN", "").strip().lower() in ("", "1", "true", "on"):
+                if (read_private(folder / (name + "-unified-session"))[0] is not None
+                        and (folder / (name + "-unified")).is_file()):
+                    name += "-unified"
+            raw, digest = read_private(folder / name)
+            account["windows"] = cached_windows(key, digest if raw else None, force,
+                lambda: agy_windows(agy_runner(name, raw), now))
+        else:
+            raw, digest = read_private(folder / ".credentials.json")
+            oauth = mapping(decode_object(raw).get("claudeAiOauth"))
+            sub, org = claude_subscription(folder, oauth)
+            account.update(subscription=sub, organizationType=org)
+            token, expires = oauth.get("accessToken"), oauth.get("expiresAt")
+            if type(expires) in (int, float) and expires >= 10**12:
+                expires = int(expires / 1000)
+            if (not isinstance(token, str) or not token.strip()
+                    or expires is not None and (epoch(expires) or 0) <= now):
+                digest = None
+            account["windows"] = cached_windows(key, digest, force,
+                lambda: claude_windows(claude_fetcher(token), now))
+        return account, {}
     except FileNotFoundError:
         code = "missing"
+    except HTTPError as exc:
+        code = "auth" if exc.code in (401, 403) else "unavailable"
     except UsageError as exc:
-        code = str(exc) if str(exc) in ("auth", "invalid", "timeout") else "unavailable"
+        code = str(exc) if str(exc) in ("auth", "invalid", "timeout", "unsupported") else "unavailable"
     except TimeoutError:
         code = "timeout"
     except (ValueError, RecursionError):
         code = "invalid"
     except Exception:
         code = "unavailable"
-    return results, {}, code
+    return failure(account, code)
+
+
+# Public notices may include official handles. Reject private contact details,
+# credential formats and local paths before truncation can obscure a match.
+SENSITIVE_TEXT = re.compile(
+    r"(?<![\w.])@(?!(?:thsottiaux|ajambrosino)\b)|[\w.+-]@|/(?:home|Users)/|"
+    r"\b(?:sk-[\w-]{8,}|ya29\.|eyJ[\w-]+\.|Bearer\s+\S+)|"
+    r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", re.I)
 
 
 def clean(value, length=220):
     if not isinstance(value, str):
+        return ""
+    if SENSITIVE_TEXT.search(value):
         return ""
     text = " ".join(value.split())[:length]
     if RESERVED.search(text) or re.search(r"[\ud800-\udfff\u202a-\u202e\u2066-\u2069]", text):
@@ -544,9 +913,38 @@ def official(provider, sources):
     return status, sorted(unique.values(), key=lambda e: e["occurredAt"], reverse=True)[:12]
 
 
-def fetch_all(force=False, *, fetcher=None, reader=None):
-    sources, personal, error = collect_sources(force, fetcher or fetch_json, reader or read_usage)
+def fetch_all(force=False, *, fetcher=None, reader=None, claude_fetcher=None, agy_runner=None):
+    deadline = time.monotonic() + 12
+    source, specs, others = discover_accounts()
+    with CACHE_LOCK:
+        active = {identity["accountKey"] for identity, folder, _ in specs if folder}
+        for key in ACCOUNT_CACHE.keys() - active:
+            del ACCOUNT_CACHE[key]
+    # Retain the original default read even when discovery finds no installed CLI.
+    visible = len(specs)
+    if source != "t3" and not any(primary for _, _, primary in specs):
+        folder = safe_home(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+        specs.append(({"driver": "codex", "accountKey": ""}, folder, True))
+    jobs = [ACCOUNT_POOL.submit(probe_account, spec, force, reader, claude_fetcher or fetch_claude_oauth_usage,
+                                agy_runner or run_agy) for spec in specs]
+    sources = collect_sources(force, fetcher or fetch_json)
+    accounts, personal, error = [], {}, "missing"
+    done, _ = wait(jobs, timeout=max(0, deadline - time.monotonic()))
+    for i, (job, (identity, _, primary)) in enumerate(zip(jobs, specs)):
+        if job in done and not job.exception():
+            account, result = job.result()
+        else:
+            job.cancel()
+            account, result = failure(empty_account(identity), "timeout")
+        if primary:
+            personal, error = result, account.get("errorCode")
+        if i < visible:
+            accounts.append(account)
     now = int(time.time())
+    # Align countdowns to checkedAt even when another provider finished later.
+    for account in accounts:
+        account["windows"] = [dict(w, secondsUntilReset=max(0, w["resetsAt"] - now))
+                              if w["resetsAt"] is not None else w for w in account["windows"]]
     feed = sources.get("feed")
     if not isinstance(feed, dict) or feed.get("ok") is not True or count(feed.get("schema_version")) != 1:
         feed = {}
@@ -573,6 +971,7 @@ def fetch_all(force=False, *, fetcher=None, reader=None):
     events.sort(key=event_time, reverse=True)
     forecasts.sort(key=event_time)
     return {"ok": True, "checkedAt": now, "cloudAvailable": bool(feed), "providers": providers,
+            "accountsSource": source, "accounts": accounts, "otherInstances": others,
             "events": events, "incidents": sorted(incidents, key=lambda e: e["occurredAt"], reverse=True),
             "stats": statistics(events, now, feed.get("stats")), "calendarDays": calendar_days(events + forecasts),
             "forecasts": forecasts, "dailyForecast": forecasts, "localCodex": local, "forecast": forecast, **personal}

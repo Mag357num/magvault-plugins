@@ -1,9 +1,15 @@
-# Bonus Quota Reset Forecast
+# Bonus Reset Forecast
 
 Track upcoming non-natural bonus quota resets, extra reset credits, promotional
-boosts and outage compensation alerts across OpenAI, Anthropic and Google.
-Expired forecasts move to the history timeline and monthly calendar instead of
-reappearing as active alerts. Countdowns run locally in your timezone.
+boosts and outage compensation alerts across OpenAI, Anthropic and Google,
+alongside automatic natural reset dates and subscription expiry reminders for
+all signed-in T3 Code / local CLI accounts (Codex, Antigravity and Claude Code).
+
+Expired bonus forecasts move to the history timeline and monthly calendar
+instead of reappearing as active alerts. Countdowns run locally in your
+timezone, and missing upstream subscription dates (such as Claude or
+Antigravity) can be annotated locally via plugin view state without uploading
+any data.
 
 Automatic checks run every five minutes by default and pause while the page is
 hidden. You can select 15 minutes, 30 minutes or manual refresh instead.
@@ -11,21 +17,23 @@ hidden. You can select 15 minutes, 30 minutes or manual refresh instead.
 ## Requirements and data flow
 
 - Requires Python 3. Declared permissions are empty.
-- The MCP tool `codex_rate_limits` reads the public MagVault non-natural quota
-  reset feed and filters official Claude, OpenAI and Google Cloud status
-  incidents for quota, rate-limit, billing and capacity events over HTTPS.
-  Requests use fixed hosts, reject redirects and send no local usage data.
-  Public results are cached for three minutes. Manual refresh passes
-  `force: true` to skip the cache.
-- Optionally checks `codex app-server` over standard input and output
-  (`initialize`, `initialized`, `account/rateLimits/read` within a shared
-  seven-second deadline) to highlight available bonus reset credits and show
-  routine personal windows inside a collapsed helper section. Codex manages
-  sign-in. Raw diagnostics, account IDs and credit IDs are discarded, and the
-  plugin never redeems credits.
-- When no active or upcoming official extra reset is announced, the hero shows
-  an honest empty state rather than substituting routine daily or rolling
-  resets.
+- The MCP tool `codex_rate_limits` is strictly read-only. It reads the public
+  MagVault bonus reset feed and filters official Claude, OpenAI and Google
+  Cloud status incidents for quota, rate-limit, billing and capacity events
+  over HTTPS. Public results are cached for three minutes; manual refresh
+  passes `force: true` to skip the cache.
+- Discovers enabled accounts from `~/.t3/userdata/settings.json` (falling back
+  to local `~/.codex`, `~/.claude` and `~/.gemini` when T3 Code is absent):
+  - **OpenAI Codex**: queries `codex app-server` `account/rateLimits/read` for
+    5h/7d natural resets and reads `chatgpt_subscription_active_until` locally
+    from `auth.json` `id_token`.
+  - **Antigravity / Google**: runs `agy usage --json` in an isolated temporary
+    directory for `gemini` and `3p` 5h/weekly reset timestamps.
+  - **Anthropic Claude Code**: reads local non-PII plan metadata and calls the
+    official read-only `/api/oauth/usage` endpoint with the local OAuth token
+    in memory only (3-minute cache invalidated on credential file change).
+- Raw emails, tokens, UUIDs, account IDs and filesystem paths are never
+  returned across the MCP boundary or stored in view state.
 
 ## Optional local forecast file
 

@@ -3,8 +3,8 @@
   "plugins": [
     {
       "name": "codex-reset",
-      "version": "0.3.0",
-      "description": "Track bonus quota resets, reset credits, temporary boosts and outage compensation from OpenAI, Anthropic and Google.",
+      "version": "0.4.0",
+      "description": "Track bonus quota resets, reset credits, temporary boosts and outage compensation, plus recurring resets and subscription expiry for local T3 and CLI accounts.",
       "permissions": [],
       "author": {
         "name": "Mag357num",
@@ -12,67 +12,67 @@
       },
       "i18n": {
         "zh-CN": {
-          "displayName": "额外额度重置预告",
-          "description": "跟踪 OpenAI、Anthropic 和 Google 的额外额度重置、重置卡、限时加赠与故障补偿。"
+          "displayName": "额外重置预告",
+          "description": "查看额外额度重置、重置卡、限时加赠与故障补偿，跟踪本机 T3 和命令行账号的自然重置与订阅到期日。"
         },
         "zh-TW": {
-          "displayName": "額外額度重設預告",
-          "description": "追蹤 OpenAI、Anthropic 和 Google 的額外額度重設、重設卡、限時加贈與故障補償。"
+          "displayName": "額外重設預告",
+          "description": "查看額外額度重設、重設卡、限時加贈與故障補償，追蹤本機 T3 和命令列帳號的例行重設與訂閱到期日。"
         },
         "ru": {
-          "displayName": "Прогноз внеплановых сбросов лимитов",
-          "description": "Следите за внеплановыми сбросами лимитов, бонусами и компенсациями за сбои в OpenAI, Anthropic и Google."
+          "displayName": "Прогноз дополнительных сбросов",
+          "description": "Отслеживайте дополнительные сбросы квот, талоны на сброс, временные бонусы и компенсации за сбои, а также плановые сбросы и сроки подписок локальных аккаунтов T3 и CLI."
         },
         "ar": {
-          "displayName": "توقعات إعادة ضبط الحصص الإضافية",
-          "description": "تابع إعادة ضبط الحصص الإضافية والمكافآت المؤقتة وتعويضات الأعطال لدى OpenAI وAnthropic وGoogle."
+          "displayName": "توقعات إعادة الضبط الإضافية",
+          "description": "تابع عمليات إعادة ضبط الحصص الإضافية وأرصدة إعادة الضبط والزيادات المؤقتة وتعويضات الأعطال، ومواعيد إعادة الضبط الدورية وانتهاء الاشتراكات لحسابات T3 وCLI المحلية."
         },
         "fa": {
-          "displayName": "پیش‌بینی بازنشانی اضافهٔ سهمیه",
-          "description": "بازنشانی‌های اضافی سهمیه، افزایش‌های موقت و جبران اختلال‌های OpenAI، Anthropic و Google را دنبال کنید."
+          "displayName": "پیش‌بینی بازنشانی‌های اضافی",
+          "description": "بازنشانی‌های اضافی سهمیه، اعتبار بازنشانی، افزایش موقت و جبران اختلال را در کنار زمان بازنشانی دوره‌ای و پایان اشتراک حساب‌های محلی T3 و CLI پیگیری کنید."
         },
         "ko": {
-          "displayName": "추가 한도 초기화 예고",
-          "description": "OpenAI, Anthropic, Google의 추가 한도 초기화, 초기화 이용권, 한시적 한도 확대와 장애 보상을 확인하세요."
+          "displayName": "추가 초기화 예고",
+          "description": "추가 한도 초기화, 초기화 이용권, 한시적 한도 확대와 장애 보상을 확인하고 로컬 T3 및 CLI 계정별 정기 초기화와 구독 만료일을 추적하세요."
         },
         "es": {
-          "displayName": "Previsión de reinicios adicionales de cuota",
-          "description": "Consulta los reinicios adicionales de cuota, los créditos de reinicio, los aumentos temporales y las compensaciones por fallos de OpenAI, Anthropic y Google."
+          "displayName": "Previsión de reinicios adicionales",
+          "description": "Consulta reinicios de cuota adicionales, créditos de reinicio, aumentos temporales y compensaciones por fallos, además de los reinicios periódicos y el vencimiento de las suscripciones de tus cuentas locales de T3 y CLI."
         },
         "my": {
-          "displayName": "အသုံးပြုခွင့် ထပ်မံသတ်မှတ်မည့် အချိန်ခန့်မှန်းချက်",
-          "description": "OpenAI၊ Anthropic နှင့် Google တို့၏ အပိုအသုံးပြုခွင့်၊ ယာယီတိုးမြှင့်မှုနှင့် ဝန်ဆောင်မှုပြတ်တောက်မှုအတွက် လျော်ကြေးများကို လေ့လာပါ။"
+          "displayName": "အပိုပြန်လည်သတ်မှတ်မှု ခန့်မှန်းချက်",
+          "description": "ခွဲတမ်းအပိုပြန်လည်သတ်မှတ်မှု၊ ပြန်သတ်မှတ်ခွင့်၊ ယာယီတိုးမြှင့်မှုနှင့် ဝန်ဆောင်မှုပြတ်တောက်မှုအတွက် လျော်ကြေးအပြင် စက်တွင်း T3 နှင့် CLI အကောင့်များ၏ ပုံမှန်ပြန်သတ်မှတ်ချိန်နှင့် စာရင်းသွင်းမှု သက်တမ်းကုန်ရက်ကို ကြည့်ပါ။"
         },
         "be": {
-          "displayName": "Прагноз пазапланавых скідаў лімітаў",
-          "description": "Сачыце за пазапланавымі скідамі лімітаў, часовымі бонусамі і кампенсацыямі за збоі ў OpenAI, Anthropic і Google."
+          "displayName": "Прагноз дадатковых скідаў",
+          "description": "Сачыце за дадатковымі скідамі квот, талонамі на скід, часовымі бонусамі і кампенсацыямі за збоі, а таксама за планавымі скідамі і тэрмінамі падпісак лакальных акаўнтаў T3 і CLI."
         },
         "ps": {
-          "displayName": "د اضافي ونډې د بیا تنظیم وړاندوینه",
-          "description": "د OpenAI، Anthropic او Google د ونډې اضافي بیا تنظیم، لنډمهاله زیاتوالی او د خدمت د ګډوډۍ جبران وڅارئ."
+          "displayName": "د اضافي بیا تنظیم وړاندوینه",
+          "description": "د ونډې اضافي بیا تنظیم، د بیا تنظیم امتیازونه، لنډمهاله زیاتوالی او د خدمت د ګډوډۍ جبران، او د ځايي T3 او CLI حسابونو منظم بیا تنظیم او د ګډون پای نېټې وڅارئ."
         },
         "prs": {
-          "displayName": "پیش‌بینی تنظیم مجدد سهمیۀ اضافی",
-          "description": "تنظیم مجدد سهمیه، افزایش موقت و جبران اختلال در خدمات OpenAI، Anthropic و Google را دنبال کنید."
+          "displayName": "پیش‌بینی بازنشانی‌های اضافی",
+          "description": "بازنشانی‌های اضافی سهمیه، اعتبار بازنشانی، افزایش موقت و جبران اختلال را همراه با زمان بازنشانی منظم و ختم اشتراک حساب‌های محلی T3 و CLI دنبال کنید."
         },
         "am": {
-          "displayName": "የተጨማሪ ኮታ እድሳት ትንበያ",
-          "description": "የOpenAI፣ Anthropic እና Google ተጨማሪ የኮታ እድሳቶችን፣ ጊዜያዊ ጭማሪዎችን እና የአገልግሎት መቋረጥ ካሳዎችን ይከታተሉ።"
+          "displayName": "የተጨማሪ እድሳት ትንበያ",
+          "description": "ተጨማሪ የኮታ እድሳቶችን፣ የእድሳት ክሬዲቶችን፣ ጊዜያዊ ጭማሪዎችንና የአገልግሎት መቋረጥ ካሳን እንዲሁም የአካባቢ T3 እና CLI መለያዎችን መደበኛ እድሳትና የደንበኝነት ማብቂያ ቀን ይከታተሉ።"
         },
         "so": {
-          "displayName": "Saadaasha dib u cusboonaysiinta qoondada dheeraadka ah",
-          "description": "La soco cusboonaysiinta qoondada dheeraadka ah, kordhinta ku meel gaarka ah iyo magdhawga hakadka adeegyada OpenAI, Anthropic iyo Google."
+          "displayName": "Saadaasha cusboonaysiinta dheeraadka ah",
+          "description": "La soco cusboonaysiinta dheeraadka ah ee qoondada, dhibcaha cusboonaysiinta, kordhinta ku meel gaarka ah iyo magdhawga hakadka, iyo xilliyada cusboonaysiinta caadiga ah iyo dhammaadka rukumada akoonnada maxalliga ah ee T3 iyo CLI."
         },
         "ti": {
-          "displayName": "ትንበያ ተወሳኺ ምሕዳስ ብጽሒት",
-          "description": "ተወሳኺ ምሕዳስ ብጽሒት፣ ግዝያዊ ወሰኽን ካሕሳ ምቁራጽ ኣገልግሎትን OpenAI፣ Anthropicን Googleን ተኸታተሉ።"
+          "displayName": "ትንበያ ተወሳኺ ምሕዳስ",
+          "description": "ተወሳኺ ምሕዳስ ብጽሒት፣ ክሬዲት ምሕዳስ፣ ግዝያዊ ወሰኽን ካሕሳ ምቁራጽ ኣገልግሎትን፣ ከምኡውን ስሩዕ ምሕዳስን ዕለት ምውዳእ ምዝገባን ናይ ከባብያዊ ሕሳባት T3ን CLIን ተኸታተሉ።"
         },
         "fr": {
-          "displayName": "Prévisions de réinitialisations supplémentaires des quotas",
-          "description": "Suivez les réinitialisations supplémentaires, les crédits de réinitialisation, les bonus temporaires et les compensations après incident chez OpenAI, Anthropic et Google."
+          "displayName": "Prévisions de réinitialisations supplémentaires",
+          "description": "Suivez les réinitialisations supplémentaires de quotas, les crédits de réinitialisation, les bonus temporaires et les compensations après incident, ainsi que les réinitialisations périodiques et les échéances des abonnements de vos comptes locaux T3 et CLI."
         }
       },
-      "displayName": "Bonus Quota Reset Forecast",
+      "displayName": "Bonus Reset Forecast",
       "categories": [
         "developer"
       ],
@@ -93,7 +93,7 @@
         "views": [
           {
             "id": "dashboard",
-            "title": "Bonus Quota Reset Forecast",
+            "title": "Bonus Reset Forecast",
             "icon": "icon.svg",
             "entry": "view/index.html",
             "server": "limits",
@@ -123,9 +123,9 @@
       },
       "runtime": "python3",
       "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/codex-reset/icon.svg",
-      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.3.0.tar.gz",
-      "sha256": "2be0311fb31a63f74cc2560d3e3e48e352e2b6d68e5d5e443ae9623de8c58ca1",
-      "bytes": 28710
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.4.0.tar.gz",
+      "sha256": "43350ff491f81ba57e21b8d0c55633fd39c4c338e22058ecfe3af200017820dd",
+      "bytes": 41979
     },
     {
       "name": "gitfourchette-app",

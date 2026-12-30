@@ -126,3 +126,31 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 4px; }
   .chips button { font-size: 12px; padding-inline: 7px; }
   #stats div { padding: 10px; }
 }
+
+#account-dates { min-height: 28px; padding: 3px 8px; }
+#account-dates[aria-pressed=true] { color: var(--blue); border-color: currentColor; background: var(--tint); }
+.natural { --mark: light-dark(#007c87, #67dce6); }
+.expiry, .overdue, #state-error { --mark: light-dark(#b52f47, #ff96a4); }
+.soon { --mark: var(--amber); }
+.dots .natural, .key.natural::before { border-radius: 1px; }
+.dots .expiry, .key.expiry::before { border-radius: 0; transform: rotate(45deg); }
+.dots { max-width: 100%; }
+#day-detail { margin-top: 10px; padding: 8px 10px; background: var(--tint); border-radius: 8px; }
+#day-detail .key { display: flex; }
+.account-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 12px; }
+.account-card { padding: 14px; margin-top: 14px; border: 1px solid var(--edge); border-radius: 12px; min-width: 0; }
+.account-card .line { gap: 6px; }
+.account-card h3 { font-size: 16px; margin: 0; }
+.account-card .provider { --mark: var(--blue); }
+.account-card .plan { --mark: var(--green); }
+.expiry-row { margin-top: 10px; font-size: 13px; }
+.expiry-row input { min-width: 0; color: inherit; background: var(--page); padding: 4px; border: 1px solid var(--edge); border-radius: 6px; font: inherit; }
+.expiry-row button { min-height: 28px; padding: 2px 6px; }
+.expiry-row .save { background: var(--button, #2359bc); color: var(--button-ink, white); }
+#other-instances { margin-top: 12px; }
+#state-error, .invalid-date { color: var(--mark, var(--amber)); }
+.account-window { --accent: var(--green); font-size: 13px; }
+.account-window.low { --accent: var(--amber); }
+.account-window progress { height: 5px; margin: 5px 0; }
+.account-window .countdown { color: var(--subtle); font-weight: 500; }
+.account-window b:last-child { color: var(--accent); }

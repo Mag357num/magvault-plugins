@@ -16,7 +16,7 @@ function request(method, params) {
     const timeout = setTimeout(() => {
       pending.delete(id);
       reject(new Error("timeout"));
-    }, 12000);
+    }, 20000);
     pending.set(id, { resolve, reject, timeout });
     window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, parentOrigin || "*");
   });
@@ -52,7 +52,18 @@ const vendors = {openai: "OpenAI", anthropic: "Anthropic", google: "Google"};
 const types = ["direct_reset", "reset_credit", "promo_boost", "incident_compensation"];
 const strings = {
   "en": {
-    title: "Bonus Quota Reset Forecast",
+    title: "Bonus Reset Forecast",
+    t3Accounts: "T3 accounts · Recurring resets and subscription expiry",
+    localAccounts: "Local accounts · Recurring resets and subscription expiry",
+    accountCount: "{n} accounts", singleAccount: "1 account", nextReset: "Next reset", nextExpiry: "Expiry",
+    natural: "Recurring reset", expiry: "Subscription expiry", accountDates: "+ Account dates",
+    verified: "Official", trial: "Trial", noteDate: "Local note", edit: "Edit", clear: "Clear",
+    addDate: "+ Add expiry date", save: "Save", cancel: "Cancel", invalidDate: "Enter a valid date",
+    saveFailed: "Couldn’t save changes. Try again.", daysLeft: "{n} days left", today: "Expires today",
+    daysPast: "Expired {n} days ago", created: "Started {date} · Expiry not returned", noExpiry: "Expiry not provided",
+    idle: "Full · Starts on first use", session: "5h session", weekly: "7-day cycle", week: "7d",
+    unauthenticated: "Sign-in required", unsupported: "Usage not supported", error: "Usage unavailable",
+    others: "Other enabled instances (metered or no recurring reset) · ",
     subtitle: "Bonus resets / Reset credits / Temporary boosts / Outage compensation",
     forecast: "Upcoming and active bonus resets",
     events: "Bonus reset history",
@@ -105,7 +116,17 @@ const strings = {
     expires: "Expires", limits: "Additional limits"
   },
   "zh-CN": {
-    title: "额外额度重置预告",
+    title: "额外重置预告",
+    t3Accounts: "T3 已登录账号 · 自然重置与订阅到期", localAccounts: "本机账号 · 自然重置与订阅到期",
+    accountCount: "{n} 个账号", nextReset: "最近重置", nextExpiry: "最近到期",
+    natural: "自然重置", expiry: "订阅到期", accountDates: "+ 账号日程",
+    verified: "官方", trial: "试用", noteDate: "本机备注", edit: "修改", clear: "清除",
+    addDate: "+ 补录到期日", save: "保存", cancel: "取消", invalidDate: "请输入有效日期",
+    saveFailed: "保存失败，请重试。", daysLeft: "剩 {n} 天", today: "今日到期", daysPast: "已过期 {n} 天",
+    created: "起订 {date} · 上游未返回到期日", noExpiry: "上游未提供到期日",
+    idle: "满额 · 待使用触发", session: "5h 短期", weekly: "7天 周期", week: "7天",
+    unauthenticated: "需要登录", unsupported: "暂不支持用量查询", error: "用量暂不可用",
+    others: "其他已启用实例（按量/无周期重置）：",
     subtitle: "非自然额外重置 / 重置卡 / 限时加赠 / 故障补偿",
     forecast: "未来与进行中的额外重置预告",
     events: "历史非自然重置时间线",
@@ -158,7 +179,17 @@ const strings = {
     expires: "到期", limits: "其他额度"
   },
   "zh-TW": {
-    title: "額外額度重設預告",
+    title: "額外重設預告",
+    t3Accounts: "T3 已登入帳號 · 例行重設與訂閱到期", localAccounts: "本機帳號 · 例行重設與訂閱到期",
+    accountCount: "{n} 個帳號", nextReset: "最近重設", nextExpiry: "最近到期",
+    natural: "例行重設", expiry: "訂閱到期", accountDates: "+ 帳號行程",
+    verified: "官方", trial: "試用", noteDate: "本機備註", edit: "修改", clear: "清除",
+    addDate: "+ 補登到期日", save: "儲存", cancel: "取消", invalidDate: "請輸入有效日期",
+    saveFailed: "儲存失敗，請再試一次。", daysLeft: "剩 {n} 天", today: "今日到期", daysPast: "已過期 {n} 天",
+    created: "起訂 {date} · 上游未回傳到期日", noExpiry: "上游未提供到期日",
+    idle: "滿額 · 使用後開始計時", session: "5h 短期", weekly: "7天 週期", week: "7天",
+    unauthenticated: "需要登入", unsupported: "暫不支援用量查詢", error: "用量暫時無法取得",
+    others: "其他已啟用執行個體（按量/無週期重設）：",
     subtitle: "非例行額外重設 / 重設卡 / 限時加贈 / 故障補償",
     forecast: "即將開始與進行中的額外重設預告",
     events: "額外重設時間軸",
@@ -233,8 +264,6 @@ function localize(lang) {
   for (const key of ["watch", "stats", "calendar"]) $(key + "-title").textContent = t[key];
   for (const key of ["prev", "next"]) $(key).setAttribute("aria-label", t[key]);
   const short = {direct_reset: t.auto, reset_credit: t.cards};
-  $("legend").replaceChildren();
-  for (const type of types) add($("legend"), "small", short[type] || t[type], "key " + type);
   for (const group of ["filters", "types"]) {
     const box = $(group);
     box.setAttribute("aria-label", group === "filters" ? t.provider : t.type);
@@ -273,6 +302,7 @@ function duration(minutes, fallback) {
 
 function tick() {
   const now = Math.floor(Date.now() / 1000);
+  if (now >= nextAccountChange) showAccounts();
   if (now >= nextChange) showPublic(now);
   for (const el of document.querySelectorAll("[data-reset]")) {
     const left = Number(el.dataset.reset) - now;
@@ -449,12 +479,210 @@ function timeline() {
   if (!box.children.length) add(box, "p", t.noHistory, "empty");
 }
 
+const providers = {codex: "OpenAI Codex", antigravity: "Google Antigravity", claudeAgent: "Anthropic Claude"};
+const accountKey = key => typeof key === "string" && /^[a-f0-9]{16}$/.test(key);
+const manualExpiry = Object.create(null);
+let showAccountDates = true, accountDays = new Map(), nextAccountChange = Infinity;
+const pad = n => String(n).padStart(2, "0");
+const localDay = seconds => dateKey(new Date(seconds * 1000));
+
+function shortTime(seconds) {
+  const date = new Date(seconds * 1000);
+  return pad(date.getMonth() + 1) + "/" + pad(date.getDate()) + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+}
+
+function validDate(value) {
+  if (typeof value !== "string" || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function savePreferences() {
+  if (!initialized) return;
+  const state = {interval: Number($("interval").value), showAccountDates, manualExpiry: {...manualExpiry}};
+  $("state-error").hidden = true;
+  request("ui/setState", {state}).catch(() => {
+    $("state-error").textContent = t.saveFailed;
+    $("state-error").hidden = false;
+  });
+}
+
+function expiryInfo(account, today) {
+  const sub = account.subscription || {};
+  const official = ["official", "official_trial"].includes(sub.status) && Number.isFinite(sub.expiresAt);
+  const date = official ? localDay(sub.expiresAt) : manualExpiry[account.accountKey];
+  if (!date) return null;
+  // Compare calendar dates without the DST offset between two local midnights.
+  const days = (Date.parse(date) - Date.parse(today)) / 86400000;
+  const relative = (days === 0 ? t.today : days < 0 ? t.daysPast : t.daysLeft).replace("{n}", Math.abs(days));
+  return {date, official, relative, urgency: days < 0 ? "overdue" : days <= 7 ? "soon" : "",
+    tag: official ? sub.status === "official_trial" ? t.trial : t.verified : t.noteDate};
+}
+
+function action(row, label, handler, style = "link") {
+  const button = add(row, "button", label, style);
+  button.type = "button";
+  button.addEventListener("click", handler);
+}
+
+function showExpiry(row, account, info) {
+  const key = account.accountKey, sub = account.subscription || {};
+  function change(value) {
+    if (value) manualExpiry[key] = value;
+    else delete manualExpiry[key];
+    savePreferences();
+    showAccounts();
+    calendar();
+    tick();
+  }
+  row.replaceChildren();
+  if (info) {
+    add(row, "b", t.expires + " " + info.date);
+    add(row, "span", info.relative, "badge " + info.urgency);
+    add(row, "small", info.tag, "badge");
+  } else {
+    add(row, "small", sub.status === "created_only" && sub.startedAt != null ?
+      t.created.replace("{date}", localDay(sub.startedAt)) : t.noExpiry);
+  }
+  if (info?.official || !accountKey(key)) return;
+  action(row, info ? t.edit : t.addDate, () => {
+    row.replaceChildren();
+    const input = add(row, "input");
+    input.type = "date";
+    input.value = info?.date || "";
+    input.setAttribute("aria-label", account.label + " · " + t.expiry);
+    action(row, t.save, () => {
+      if (validDate(input.value)) return change(input.value);
+      error.hidden = false;
+      input.setAttribute("aria-invalid", "true");
+      input.focus?.();
+    }, "save");
+    action(row, t.cancel, () => showExpiry(row, account, info));
+    const error = add(row, "small", t.invalidDate, "invalid-date");
+    error.hidden = true;
+    input.focus?.();
+  });
+  if (info) action(row, t.clear, () => change(""));
+}
+
+function windowName(w) {
+  if (["3p", "gemini"].includes(w.group)) {
+    const group = w.group === "3p" ? "Claude/GPT" : "Gemini";
+    return group + " " + (w.kind === "weekly" ? t.week : w.kind === "session" ? "5h" : w.label);
+  }
+  if (w.id?.startsWith("seven_day_") || w.kind === "weekly_scoped") return w.label + " · " + t.week;
+  return w.kind === "weekly" ? t.weekly : w.kind === "session" ? t.session : w.label;
+}
+
+function showAccountWindow(card, w, label) {
+  const box = add(card, "div", "", "account-window detail" + (w.remainingPercent <= 15 ? " low" : ""));
+  const heading = add(box, "div", "", "row");
+  add(heading, "b", label);
+  add(heading, "b", w.remainingPercent + "% " + t.remaining);
+  const bar = add(box, "progress");
+  bar.max = 100;
+  bar.value = w.remainingPercent;
+  bar.setAttribute("aria-label", label + " · " + t.remaining);
+  if (w.idle || (w.resetsAt == null && w.remainingPercent === 100)) {
+    add(box, "small", t.idle);
+  } else if (w.resetsAt != null) {
+    const row = add(box, "div", "", "row");
+    add(row, "small", shortTime(w.resetsAt));
+    add(row, "small", "", "countdown").dataset.reset = w.resetsAt;
+  } else add(box, "small", t.noTime);
+}
+
+function showAccounts() {
+  const accounts = dashboard.accounts || [], other = dashboard.otherInstances || [];
+  const grid = $("accounts"), summary = $("account-summary");
+  grid.replaceChildren();
+  summary.replaceChildren();
+  accountDays = new Map();
+  $("accounts-panel").hidden = !accounts.length && !other.length;
+  $("accounts-title").textContent = dashboard.accountsSource === "t3" ? t.t3Accounts : t.localAccounts;
+  $("other-instances").hidden = !other.length;
+  $("other-instances").textContent = other.length ? t.others + other.map(a => a.label).join(" · ") : "";
+  const now = Math.floor(Date.now() / 1000), today = localDay(now);
+  const tomorrow = new Date(Date.now());
+  tomorrow.setHours(24, 0, 0, 0);
+  nextAccountChange = tomorrow.getTime() / 1000;
+  let nearest = Infinity, expiry;
+  function mark(day, type, text) {
+    if (!accountDays.has(day)) accountDays.set(day, []);
+    accountDays.get(day).push({type, text});
+  }
+  for (const account of accounts) {
+    const card = add(grid, "article", "", "account-card");
+    const head = add(card, "div", "", "line");
+    add(head, "span", providers[account.driver], "badge provider");
+    add(head, "h3", account.label);
+    const plan = account.subscription?.planType || account.planType;
+    if (plan && plan !== "unknown") {
+      const title = {prolite: "Pro Lite", promax: "Pro Max", self_serve_business_prolite: "Business Pro Lite"}[plan];
+      add(head, "span", title || plan.replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()), "badge plan");
+    }
+    if (["unauthenticated", "unsupported", "error"].includes(account.status)) {
+      add(head, "span", t[account.status], "badge soon");
+    }
+    const count = account.resetCredits?.availableCount;
+    if (count > 0 && !account.resetCredits.stale) add(head, "span", t.cards + " × " + count, "badge reset_credit");
+    const info = expiryInfo(account, today);
+    showExpiry(add(card, "div", "", "line expiry-row"), account, info);
+    if (info) {
+      if (!expiry || info.date < expiry.date) expiry = info;
+      mark(info.date, "expiry", account.label + " · " + t.expiry + " · " + info.tag);
+    }
+    for (const w of account.windows || []) {
+      const label = windowName(w);
+      showAccountWindow(card, w, label);
+      if (w.resetsAt != null && !w.idle) {
+        if (w.resetsAt > now) nearest = Math.min(nearest, w.resetsAt);
+        mark(localDay(w.resetsAt), "natural", account.label + " · " + label + " · " + t.natural + " " + shortTime(w.resetsAt).slice(-5));
+      }
+    }
+  }
+  add(summary, "span", accounts.length === 1 && t.singleAccount || t.accountCount.replace("{n}", accounts.length), "badge");
+  if (Number.isFinite(nearest)) {
+    nextAccountChange = Math.min(nextAccountChange, nearest);
+    add(summary, "span", t.nextReset + " " + shortTime(nearest), "badge natural");
+  }
+  if (expiry) add(summary, "span", t.nextExpiry + " " + expiry.date + " · " + expiry.relative, "badge " + expiry.urgency);
+}
+
+function dayDetail() {
+  const strip = $("day-detail");
+  strip.replaceChildren();
+  const entries = showAccountDates && accountDays.get(selectedDay);
+  strip.hidden = !entries?.length;
+  for (const entry of entries || []) add(strip, "div", entry.text, "key " + entry.type);
+}
+
+$("account-dates").addEventListener("click", () => {
+  showAccountDates = !showAccountDates;
+  savePreferences();
+  calendar();
+});
+
 function calendar() {
   const box = $("calendar");
   box.replaceChildren();
   const year = month.getFullYear(), index = month.getMonth();
   $("month").textContent = month.toLocaleDateString(locale, {year: "numeric", month: "long"});
+  const toggle = $("account-dates");
+  toggle.hidden = !dashboard.accounts?.length;
+  toggle.textContent = t.accountDates;
+  toggle.setAttribute("aria-pressed", String(showAccountDates));
+  const overlay = showAccountDates && !toggle.hidden;
+  const short = {direct_reset: t.auto, reset_credit: t.cards};
+  $("legend").replaceChildren();
+  for (const type of overlay ? [...types, "natural", "expiry"] : types) {
+    add($("legend"), "small", short[type] || t[type], "key " + type);
+  }
+  dayDetail();
   const marks = new Map();
+  if (overlay) {
+    for (const [day, entries] of accountDays) marks.set(day, new Set(entries.map(e => e.type)));
+  }
   for (const item of [...upcoming, ...historyItems]) {
     const key = itemDay(item);
     if (!marks.has(key)) marks.set(key, new Set());
@@ -481,6 +709,7 @@ function calendar() {
       for (const node of box.children) {
         if (node.dataset.day) node.setAttribute("aria-pressed", String(node.dataset.day === selectedDay));
       }
+      dayDetail();
       timeline();
     });
   }
@@ -563,6 +792,7 @@ function render(data) {
   dashboard = data;
   const stamp = data.checkedAt ? t.updated + " " + timestamp(data.checkedAt) : t.unavailable;
   $("status").textContent = stamp + (data.cloudAvailable === false ? " · " + t.offlineFeed : "");
+  showAccounts();
   showPublic(Math.floor(Date.now() / 1000));
   $("bonus").hidden = true;
   const local = data.localCodex;
@@ -599,6 +829,10 @@ async function refresh(force = false) {
       $("status").textContent = t.loading;
 
       if ([0, 300, 900, 1800].includes(init.state?.interval)) $("interval").value = String(init.state.interval);
+      showAccountDates = init.state?.showAccountDates !== false;
+      for (const [key, date] of Object.entries(init.state?.manualExpiry || {})) {
+        if (accountKey(key) && validDate(date)) manualExpiry[key] = date;
+      }
       initialized = true;
       if (document.hidden || !visible) {
         lastAttempt = 0;
@@ -618,17 +852,17 @@ async function refresh(force = false) {
 
 function schedule() {
   clearTimeout(timer);
-  if (!visible || document.hidden || busy) return;
+  if (!visible || document.hidden) return;
   tick();
   const ms = Number($("interval").value) * 1000;
-  if (!lastAttempt || (ms && Date.now() - lastAttempt >= ms)) refresh();
-  else timer = setTimeout(schedule, 1000);
+  if (!busy && (!lastAttempt || (ms && Date.now() - lastAttempt >= ms))) refresh();
+  timer = setTimeout(schedule, 1000);
 }
 
 localize(document.documentElement.lang || globalThis.navigator?.language || "en");
 $("refresh").addEventListener("click", () => refresh(true));
 $("interval").addEventListener("change", () => {
-  if (initialized) request("ui/setState", { state: { interval: Number($("interval").value) } }).catch(() => {});
+  savePreferences();
   schedule();
 });
 document.addEventListener("visibilitychange", schedule);
