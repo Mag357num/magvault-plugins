@@ -27,7 +27,7 @@ from urllib.parse import urlsplit, unquote
 from urllib.request import HTTPRedirectHandler, Request, build_opener, getproxies
 from statistics import median
 
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 CLIENT = {"name": "codex-reset", "version": VERSION}
 TOOL = {
     "name": "codex_rate_limits",
@@ -38,6 +38,19 @@ TOOL = {
                        "scope": {"type": "string", "enum": ["all", "public", "accounts"]}},
     },
     "annotations": {"readOnlyHint": True},
+}
+NOTIFY_TOOL = {
+    "name": "codex_reset_notifications",
+    "description": "Read structured alerts for newly announced future bonus quota resets without polling local CLI accounts.",
+    "inputSchema": {
+        "type": "object", "additionalProperties": False,
+        "properties": {
+            "force": {"type": "boolean"},
+            "locale": {"type": "string", "maxLength": 32},
+        },
+    },
+    "annotations": {"readOnlyHint": True},
+    "_meta": {"ui": {"visibility": ["app"]}},
 }
 PLANS = set("""
     free go plus pro prolite promax team self_serve_business_prolite
@@ -1257,6 +1270,144 @@ def fetch_all(force=False, *, scope="all", fetcher=None, reader=None, claude_fet
             "forecasts": forecasts, "dailyForecast": forecasts, "localCodex": local, "forecast": forecast, **personal}
 
 
+RESET_TYPE_LABELS_ZH = {
+    "direct_reset": "额外额度重置",
+    "reset_credit": "重置卡",
+    "promo_boost": "限时加赠",
+    "incident_compensation": "故障补偿",
+}
+RESET_TYPE_LABELS_EN = {
+    "direct_reset": "bonus quota reset",
+    "reset_credit": "reset credit",
+    "promo_boost": "temporary boost",
+    "incident_compensation": "outage compensation",
+}
+
+
+def _is_future_forecast(item, now):
+    if not isinstance(item, dict) or item.get("expired") is True:
+        return False
+    if item.get("phase") not in ("announced", "rolling_out"):
+        return False
+    end_at = epoch(item.get("windowEndAt"))
+    if end_at is not None:
+        return end_at > now
+    expected_at = epoch(item.get("expectedAt"))
+    if expected_at is not None:
+        return expected_at > now
+    start_at = epoch(item.get("windowStartAt"))
+    if start_at is not None:
+        return start_at > now
+    day = date_string(item.get("day"))
+    if day:
+        try:
+            day_end = int((datetime.fromisoformat(day).replace(tzinfo=BEIJING) + timedelta(days=1)).timestamp())
+            return day_end > now
+        except ValueError:
+            return False
+    return False
+
+
+def _format_forecast_time(item, is_zh):
+    if is_zh:
+        for field in ("scheduleLabel", "estimateLabel"):
+            label = clean(item.get(field), 80)
+            if label:
+                return label
+    ts = epoch(item.get("windowStartAt")) or epoch(item.get("expectedAt"))
+    if ts is not None:
+        try:
+            dt = datetime.fromtimestamp(ts, BEIJING if is_zh else timezone.utc)
+            return dt.strftime("%m-%d %H:%M") + (" (北京时间)" if is_zh else " UTC")
+        except (ValueError, OverflowError, OSError):
+            pass
+    day = date_string(item.get("day"))
+    return day or ""
+
+
+def future_reset_notifications(report, now=None, locale="zh-CN"):
+    """Build structured, sanitized alerts for newly announced future resets."""
+    now = int(time.time()) if now is None else int(now)
+    is_zh = isinstance(locale, str) and locale.lower().startswith("zh")
+    forecasts = list(rows(mapping(report).get("forecasts")))
+    local_forecast = read_forecast(now)
+    if local_forecast and not any(item.get("origin") == "file" for item in forecasts):
+        forecasts.append({
+            "provider": "openai",
+            "kind": "global_reset",
+            "origin": "file",
+            "resetType": "direct_reset",
+            "phase": "announced",
+            "scopeKnown": False,
+            "estimateBasis": "historical_estimate",
+            "expired": False,
+            "occurredAt": local_forecast["publishedAt"],
+            "expectedAt": local_forecast["predictedAt"],
+            "expiresAt": local_forecast["expiresAt"],
+        })
+    alerts = []
+    seen_keys = set()
+    for item in forecasts:
+        if not _is_future_forecast(item, now):
+            continue
+        provider = item.get("provider")
+        if provider not in NAMES:
+            continue
+        reset_type = item.get("resetType") if item.get("resetType") in TYPES else "direct_reset"
+        ident = clean(item.get("roundId") or item.get("id") or "", 80)
+        if ident:
+            dedupe_key = f"{provider}:{reset_type}:{ident}"
+        else:
+            anchor = (
+                epoch(item.get("expectedAt"))
+                or epoch(item.get("windowStartAt"))
+                or epoch(item.get("windowEndAt"))
+                or date_string(item.get("day"))
+                or epoch(item.get("occurredAt"))
+                or 0
+            )
+            origin = clean(item.get("origin") or "forecast", 24) or "forecast"
+            dedupe_key = f"{provider}:{reset_type}:{origin}:{anchor}"
+        if dedupe_key in seen_keys:
+            continue
+        seen_keys.add(dedupe_key)
+
+        provider_name = NAMES[provider]
+        if is_zh:
+            kind_label = RESET_TYPE_LABELS_ZH.get(reset_type, "额外额度重置")
+            title = clean(f"{provider_name} 新{kind_label}预告", 100)
+            parts = []
+            when = _format_forecast_time(item, True)
+            if when:
+                parts.append(when)
+            raw_summary = clean(item.get("titleZh") or item.get("title") or item.get("audienceZh") or "", 120)
+            if raw_summary and raw_summary not in parts:
+                parts.append(raw_summary)
+            body = clean(" · ".join(parts), 240) if parts else f"发现新的 {provider_name} {kind_label}预告，点击打开重置预告查看详情。"
+        else:
+            kind_label = RESET_TYPE_LABELS_EN.get(reset_type, "bonus quota reset")
+            title = clean(f"{provider_name}: upcoming {kind_label}", 100)
+            parts = []
+            when = _format_forecast_time(item, False)
+            if when:
+                parts.append(when)
+            raw_summary = clean(item.get("title") or "", 120)
+            if raw_summary and raw_summary not in parts:
+                parts.append(raw_summary)
+            body = clean(" · ".join(parts), 240) if parts else f"New upcoming {provider_name} {kind_label}. Click to open Reset Forecast."
+        if not title:
+            continue
+        alerts.append({
+            "dedupeKey": dedupe_key,
+            "title": title,
+            "body": body,
+            "viewId": "dashboard",
+        })
+        if len(alerts) >= 10:
+            break
+    return alerts
+
+
 def answer(request):
     method = request.get("method")
     params = request.get("params")
@@ -1268,7 +1419,7 @@ def answer(request):
     if method == "ping":
         return {}
     if method == "tools/list":
-        return {"tools": [TOOL]}
+        return {"tools": [TOOL, NOTIFY_TOOL]}
     if method == "tools/call" and params.get("name") == TOOL["name"]:
         args = params.get("arguments", {})
         if (not isinstance(args, dict) or set(args) - {"force", "scope"} or type(args.get("force", False)) is not bool
@@ -1277,6 +1428,17 @@ def answer(request):
         report = fetch_all(**args)
         return {"content": [{"type": "text", "text": json.dumps(report, ensure_ascii=False, separators=(",", ":"))}],
                 "structuredContent": report, "isError": False}
+    if method == "tools/call" and params.get("name") == NOTIFY_TOOL["name"]:
+        args = params.get("arguments", {})
+        if (not isinstance(args, dict) or set(args) - {"force", "locale"}
+                or type(args.get("force", False)) is not bool
+                or not isinstance(args.get("locale", "zh-CN"), str)
+                or len(args.get("locale", "zh-CN")) > 32):
+            return {"isError": True, "content": [{"type": "text", "text": "Invalid notification check options."}]}
+        report = fetch_all(force=args.get("force", False), scope="public")
+        payload = {"notifications": future_reset_notifications(report, report.get("checkedAt"), args.get("locale", "zh-CN"))}
+        return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}],
+                "structuredContent": payload, "isError": False}
 
 
 def main():

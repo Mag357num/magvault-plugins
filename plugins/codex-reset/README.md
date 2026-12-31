@@ -15,6 +15,11 @@ backed by local sanitized caching.
 - Requires Python 3. Declared permissions are empty.
 - The MCP tool `codex_rate_limits` is strictly read-only (`force`, `scope`:
   `all` | `public` | `accounts`).
+- Declares an opt-in read-only background check (`future-resets` →
+  `codex_reset_notifications`, app-only visibility) that checks public reset
+  forecasts without probing local CLI accounts and returns structured
+  notification entries (`dedupeKey`, `title`, `body`, `viewId`) for the host to
+  rate-limit, deduplicate and display.
 - Public reset history and active forecasts are fetched in parallel over HTTPS
   from AIHOT's documented anonymous read-only v1 JSON endpoints with `gzip`
   compression, `ETag` / `If-None-Match` conditional caching, 10-minute minimum

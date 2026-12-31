@@ -133,6 +133,51 @@ class BuildScriptTests(unittest.TestCase):
                 build.build_repo(root, build.BASE, check=False)
             self.assertIn("fields drawn from", str(ctx.exception))
 
+    def test_background_checks_validation_positive_and_negative(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            plugin_dir = _seed_plugin(root, "bg-tool", "0.2.0")
+            (plugin_dir / "view").mkdir()
+            (plugin_dir / "view" / "index.html").write_text("<html></html>\n", encoding="utf-8")
+            manifest = json.loads((plugin_dir / "plugin.json").read_text(encoding="utf-8"))
+            manifest["engines"] = {"cage": ">=0.2.6"}
+            manifest["contributes"]["views"] = [
+                {"id": "main", "title": "Main", "entry": "view/index.html", "server": "demo"}
+            ]
+            manifest["contributes"]["backgroundChecks"] = [
+                {
+                    "id": "poll-feed",
+                    "title": "New updates",
+                    "description": "Checks public feed periodically.",
+                    "server": "demo",
+                    "tool": "poll_updates",
+                    "intervalSeconds": 1800,
+                    "defaultView": "main",
+                }
+            ]
+            (plugin_dir / "plugin.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+            entries = build.build_repo(root, build.BASE, check=False)
+            self.assertEqual(len(entries), 1)
+            self.assertEqual(entries[0]["contributes"]["backgroundChecks"][0]["id"], "poll-feed")
+            self.assertEqual(entries[0]["permissions"], [])
+            self.assertEqual(entries[0]["kind"], "guest")
+
+            # Interval below 600s must fail closed.
+            manifest["version"] = "0.2.1"
+            manifest["contributes"]["backgroundChecks"][0]["intervalSeconds"] = 30
+            (plugin_dir / "plugin.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+            with self.assertRaises(SystemExit) as ctx:
+                build.build_repo(root, build.BASE, check=False)
+            self.assertIn("intervalSeconds", str(ctx.exception))
+
+            # Engine version below 0.2.6 must fail closed.
+            manifest["engines"] = {"cage": ">=0.2.1"}
+            manifest["contributes"]["backgroundChecks"][0]["intervalSeconds"] = 1800
+            (plugin_dir / "plugin.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+            with self.assertRaises(SystemExit) as ctx:
+                build.build_repo(root, build.BASE, check=False)
+            self.assertIn("0.2.6", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

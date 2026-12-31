@@ -55,6 +55,11 @@ REQUIRED_LOCALES = (
     "be", "ps", "prs", "am", "so", "ti", "fr",
 )
 DESKTOP_APPS_SINCE = (0, 2, 1)
+BACKGROUND_CHECKS_SINCE = (0, 2, 6)
+BACKGROUND_CHECK_MIN_INTERVAL = 600
+BACKGROUND_CHECK_MAX_INTERVAL = 86400
+BACKGROUND_CHECK_MAX_COUNT = 4
+TOOL_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 DEB_PACKAGE = re.compile(r"^[a-z0-9][a-z0-9+.-]{1,62}$")
 APT_WORD = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,62}$")
 FINGERPRINT = re.compile(r"^[0-9A-F]{40}$")
@@ -443,7 +448,7 @@ def valid_setting_value(value: object) -> bool:
 def contributes(folder: pathlib.Path, data: dict) -> None:
     """Check the contributes manifest format."""
     name, c = folder.name, data["contributes"]
-    only(f"{name}: contributes", c, {"mcpServers", "views", "uriHandlers", "settings", "desktopApps"})
+    only(f"{name}: contributes", c, {"mcpServers", "views", "uriHandlers", "settings", "desktopApps", "backgroundChecks"})
     if "command" in data:
         fail(f"{name}: command belongs in contributes.mcpServers")
     engines = data.get("engines")
@@ -557,6 +562,39 @@ def contributes(folder: pathlib.Path, data: dict) -> None:
         seen_setting_envs.append(env_name)
     if c.get("desktopApps"):
         desktop_apps(folder, data, schemes)
+    bg_checks = c.get("backgroundChecks", [])
+    if not isinstance(bg_checks, list):
+        fail(f"{name}: contributes.backgroundChecks must be a list")
+    if bg_checks:
+        if floor < BACKGROUND_CHECKS_SINCE:
+            fail(f"{name}: backgroundChecks need engines.cage of at least {'.'.join(map(str, BACKGROUND_CHECKS_SINCE))}")
+        if len(bg_checks) > BACKGROUND_CHECK_MAX_COUNT:
+            fail(f"{name}: at most {BACKGROUND_CHECK_MAX_COUNT} backgroundChecks")
+        if not views:
+            fail(f"{name}: backgroundChecks require at least one contributed view")
+    seen_check_ids = []
+    for check in bg_checks:
+        only(f"{name}: backgroundChecks", check, {"id", "title", "description", "server", "tool", "intervalSeconds", "defaultView"})
+        cid = str(check.get("id", ""))
+        if not NAME.match(cid) or len(cid) > 40 or cid in seen_check_ids:
+            fail(f"{name}: backgroundChecks id {cid!r} is not valid or is repeated")
+        ctitle = check.get("title")
+        if not isinstance(ctitle, str) or not 0 < len(ctitle.strip()) <= 80 or re.search(r"[\x00-\x1f\x7f]", ctitle):
+            fail(f"{name}: backgroundChecks {cid}: title is missing or invalid")
+        cdesc = check.get("description", "")
+        if not isinstance(cdesc, str) or len(cdesc) > 240 or re.search(r"[\x00-\x1f\x7f]", cdesc):
+            fail(f"{name}: backgroundChecks {cid}: description is invalid")
+        if check.get("server") not in servers:
+            fail(f"{name}: backgroundChecks {cid}: server is not one of mcpServers")
+        ctool = check.get("tool")
+        if not isinstance(ctool, str) or not TOOL_NAME.match(ctool):
+            fail(f"{name}: backgroundChecks {cid}: tool is missing or invalid")
+        interval = check.get("intervalSeconds")
+        if not isinstance(interval, int) or isinstance(interval, bool) or not (BACKGROUND_CHECK_MIN_INTERVAL <= interval <= BACKGROUND_CHECK_MAX_INTERVAL):
+            fail(f"{name}: backgroundChecks {cid}: intervalSeconds must be between {BACKGROUND_CHECK_MIN_INTERVAL} and {BACKGROUND_CHECK_MAX_INTERVAL}")
+        if "defaultView" in check and check["defaultView"] not in views:
+            fail(f"{name}: backgroundChecks {cid}: defaultView is not one of views")
+        seen_check_ids.append(cid)
     for event in data.get("activationEvents", []):
         kind, _, target = str(event).partition(":")
         if not (event == "onStartupFinished" or kind == "onView" and target in views or kind == "onUri" and target in schemes):
@@ -690,6 +728,8 @@ def manifest(folder: pathlib.Path) -> dict:
     for st in data.get("contributes", {}).get("settings", []):
         shown.extend([st.get("title", ""), st.get("description", "")])
     shown += [app["title"] for app in data.get("contributes", {}).get("desktopApps", [])]
+    for check in data.get("contributes", {}).get("backgroundChecks", []):
+        shown.extend([check.get("title", ""), check.get("description", "")])
     check_wording(f"{folder.name}: the manifest", json.dumps(shown, ensure_ascii=False))
     check_tools_file(folder)
     check_plugin_text_safety(folder)

@@ -1,16 +1,27 @@
 {
   "name": "codex-reset",
   "displayName": "Reset Forecast",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Track bonus quota resets, reset credits, temporary boosts and outage compensation, plus recurring natural resets for local T3 and CLI accounts.",
   "icon": "icon.svg",
-  "engines": { "cage": ">=0.2.1" },
+  "engines": { "cage": ">=0.2.6" },
   "kind": "guest",
   "permissions": [],
   "categories": ["developer"],
   "contributes": {
     "mcpServers": [
       { "id": "limits", "command": ["python3", "server.py"] }
+    ],
+    "backgroundChecks": [
+      {
+        "id": "future-resets",
+        "title": "Upcoming reset alerts",
+        "description": "Periodically checks public bonus quota reset forecasts and notifies you when a new future reset is announced.",
+        "server": "limits",
+        "tool": "codex_reset_notifications",
+        "intervalSeconds": 1800,
+        "defaultView": "dashboard"
+      }
     ],
     "views": [
       {

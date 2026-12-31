@@ -3,7 +3,7 @@
   "plugins": [
     {
       "name": "codex-reset",
-      "version": "0.6.1",
+      "version": "0.7.0",
       "description": "Track bonus quota resets, reset credits, temporary boosts and outage compensation, plus recurring natural resets for local T3 and CLI accounts.",
       "permissions": [],
       "author": {
@@ -78,7 +78,7 @@
       ],
       "kind": "guest",
       "engines": {
-        "cage": ">=0.2.1"
+        "cage": ">=0.2.6"
       },
       "contributes": {
         "mcpServers": [
@@ -88,6 +88,17 @@
               "python3",
               "server.py"
             ]
+          }
+        ],
+        "backgroundChecks": [
+          {
+            "id": "future-resets",
+            "title": "Upcoming reset alerts",
+            "description": "Periodically checks public bonus quota reset forecasts and notifies you when a new future reset is announced.",
+            "server": "limits",
+            "tool": "codex_reset_notifications",
+            "intervalSeconds": 1800,
+            "defaultView": "dashboard"
           }
         ],
         "views": [
@@ -121,9 +132,9 @@
       },
       "runtime": "python3",
       "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/codex-reset/icon.svg",
-      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.6.1.tar.gz",
-      "sha256": "a7c77c81c8da8706b5dfb2b53e9bbf72bde5fcea43a9843d09270e9cd0aff129",
-      "bytes": 45247
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.7.0.tar.gz",
+      "sha256": "80b08bfd8e404df5881c4dbae07a68e9befe2deac8fd91820d1adae5e32848d5",
+      "bytes": 47089
     },
     {
       "name": "gitfourchette-app",
