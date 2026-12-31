@@ -27,11 +27,11 @@ from urllib.parse import urlsplit, unquote
 from urllib.request import HTTPRedirectHandler, Request, build_opener, getproxies
 from statistics import median
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 CLIENT = {"name": "codex-reset", "version": VERSION}
 TOOL = {
     "name": "codex_rate_limits",
-    "description": "Read OpenAI, Anthropic and Google bonus reset forecasts, reset credits, temporary boosts, compensation history and recurring resets and subscription dates for local T3 and CLI accounts.",
+    "description": "Read OpenAI, Anthropic and Google bonus reset forecasts, reset credits, temporary boosts, compensation history and recurring natural resets for local T3 and CLI accounts.",
     "inputSchema": {
         "type": "object", "additionalProperties": False,
         "properties": {"force": {"type": "boolean"},

@@ -2,9 +2,8 @@
 
 Aggregate official quota resets, reset credits, promotional boosts and outage
 compensation across Codex (OpenAI), Antigravity (Google) and Claude (Anthropic)
-together with recurring natural resets and subscription expiry dates for
-signed-in T3 Code / local CLI accounts inside one unified split-pane reset
-calendar.
+together with recurring natural resets for signed-in T3 Code / local CLI
+accounts inside one unified split-pane reset calendar.
 
 Filter any provider or individual account directly from the top bar, read
 bilingual source posts (with reply/quote chains, collapsible original English

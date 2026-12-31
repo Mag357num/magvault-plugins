@@ -14,7 +14,6 @@ body {
   --ok-ink: light-dark(#14714e, #7fd1ad);
   --amber-ink: light-dark(#925e06, #d3b26a);
   --card-ink: light-dark(#225fa6, #7db3ef);
-  --rose: light-dark(#ad365b, #fa99b1);
   --violet: light-dark(#7451b6, #c3a4ff);
   --cal-plain: color-mix(in srgb, var(--subtle) 5%, var(--surface));
   --cal-confirmed: color-mix(in srgb, var(--ok-ink) 10%, var(--surface));
@@ -63,7 +62,6 @@ button:disabled { opacity: .5; cursor: default; }
 .google, .reset_credit { --tone: var(--card-ink); }
 .anthropic, .announced { --tone: var(--amber-ink); }
 .natural, .all { --tone: var(--accent); }
-.expiry { --tone: var(--rose); }
 .promo_boost { --tone: var(--violet); }
 .incident_compensation { --tone: light-dark(#ac4b16, #ffae80); }
 .chip { border-radius: 99px; padding: 4px 11px; border-color: transparent; background: transparent; color: var(--subtle); }

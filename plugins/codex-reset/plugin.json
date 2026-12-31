@@ -1,8 +1,8 @@
 {
   "name": "codex-reset",
   "displayName": "Reset Forecast",
-  "version": "0.6.0",
-  "description": "Track bonus quota resets, reset credits, temporary boosts and outage compensation, plus recurring resets and subscription expiry for local T3 and CLI accounts.",
+  "version": "0.6.1",
+  "description": "Track bonus quota resets, reset credits, temporary boosts and outage compensation, plus recurring natural resets for local T3 and CLI accounts.",
   "icon": "icon.svg",
   "engines": { "cage": ">=0.2.1" },
   "kind": "guest",

@@ -125,7 +125,7 @@ const words = {
   confirmed: ["已确认重置", "已確認重設", "Confirmed reset"], announced: ["重置预告", "重設預告", "Forecast"],
   reset_credit: ["重置卡", "重設卡", "Credit"], promo_boost: ["限时加赠", "限時加贈", "Boost"],
   incident_compensation: ["故障补偿", "故障補償", "Compensation"], natural: ["自然重置", "例行重設", "Recurring"],
-  expiry: ["订阅到期", "訂閱到期", "Expiry"], noHistory: ["暂无已确认记录", "尚無已確認紀錄", "No confirmed resets"],
+  noHistory: ["暂无已确认记录", "尚無已確認紀錄", "No confirmed resets"],
   noForecast: ["下一轮暂无预告", "下一輪尚無預告", "No upcoming reset announced"],
   reset: ["重置", "重設", "Reset"], preview: ["预告", "預告", "Forecast"], originals: ["查看原帖", "查看原文", "View posts"],
   stats: ["近 90 天", "近 90 天", "Last 90 days"], direct: ["自动重置", "自動重設", "Automatic resets"],
@@ -143,9 +143,7 @@ const words = {
   auto: ["自动重置", "自動重設", "automatic reset"], quota: ["额度重置", "額度重設", "quota reset"],
   issued: ["重置卡发放", "重設卡發放", "credit release"], session: ["5h 短期", "5h 短期", "5h session"],
   weekly: ["7 天周期", "7 天週期", "7d weekly"], until: ["距重置 ", "距重設 ", "Resets in "],
-  ended: ["已过重置时间", "已過重設時間", "Reset time passed"], official: ["官方订阅到期", "官方訂閱到期", "Subscription expiry"],
-  trial: ["官方试用到期", "官方試用到期", "Trial expiry"], left: ["剩 ", "剩 ", "In "],
-  expired: ["已到期", "已到期", "Expired"], due: ["今日到期", "今日到期", "Due today"],
+  ended: ["已过重置时间", "已過重設時間", "Reset time passed"],
   data: ["公开重置数据来自 ", "公開重設資料來自 ", "Public reset data by "],
   verify: [" · 点击原帖核对官方原文", " · 點選原文核對官方貼文", " · Open a post to verify its source"]
 };
@@ -192,7 +190,7 @@ const dateKey = at => beijing(at).slice(0, 10);
 const timeOf = at => beijing(at).slice(11, 16);
 const stamp = at => at == null ? "" : beijing(at).slice(5, 10).replace("-", "/") + " " + timeOf(at);
 const toDay = date => date.toISOString().slice(0, 10);
-const types = ["confirmed", "reset_credit", "announced", "natural", "expiry"];
+const types = ["confirmed", "reset_credit", "announced", "natural"];
 const model = entry => vendors[entry.provider];
 const ended = e => e.origin !== "aihot" && (e.windowEndAt ?? e.expiresAt ?? Infinity) <= clock();
 
@@ -209,10 +207,6 @@ function collectEvents(accounts) {
   for (const account of accounts) {
     const provider = providerFor(account);
     if (!enabled(provider) || excludedAccounts.has(account.accountKey)) continue;
-    const sub = account.subscription;
-    if (["official","official_trial"].includes(sub?.status) && Number.isFinite(sub.expiresAt)) {
-      result.push({kind:"expiry", at:sub.expiresAt, day:dateKey(sub.expiresAt), provider, account});
-    }
     for (const w of account.windows || []) {
       if (Number.isFinite(w.resetsAt)) result.push({kind:"natural", at:w.resetsAt, day:dateKey(w.resetsAt), provider, account, w});
     }
@@ -400,13 +394,6 @@ function renderPublic(card, e) {
 
 function renderAccount(card, head, e) {
   add(head, "b", e.account.label);
-  if (e.kind === "expiry") {
-    const days = (Date.parse(e.day) - Date.parse(currentDay)) / 86400000;
-    const status = days > 0 ? t.left + days + t.days : days < 0 ? t.expired : t.due;
-    const label = e.account.subscription.status === "official_trial" ? t.trial : t.official;
-    add(card, "p", [label, e.day, status].join(" · "));
-    return;
-  }
   const w = e.w;
   const group = {gemini:"Gemini", "3p":"Claude/GPT"}[w.group] ||
     (w.group === "model" || w.id?.startsWith("seven_day_") ? w.label : "");
