@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, getproxies
 from statistics import median
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 CLIENT = {"name": "codex-reset", "version": VERSION}
 TOOL = {
     "name": "codex_rate_limits",
@@ -43,8 +43,14 @@ FEED_URL = f"https://{FEED_HOST}/v1/quota-resets/feed"
 HOSTS = {"anthropic": "status.claude.com", "openai": "status.openai.com",
          "google": "status.cloud.google.com"}
 FETCH_HOSTS = {FEED_HOST, *HOSTS.values()}
-VIEW = json.loads(Path(__file__).with_name("plugin.json").read_text())["contributes"]["views"][0]
-LINK_HOSTS = {urlsplit(pattern).netloc for pattern in VIEW["openUrls"]}
+# The launcher keeps plugin.json outside this directory. Mirror openUrls
+# for source links only; network requests use the narrower FETCH_HOSTS.
+LINK_HOSTS = frozenset({
+    *HOSTS.values(), "support.claude.com", "www.anthropic.com", "claude.com",
+    "help.openai.com", "developers.openai.com", "openai.com", "ai.google.dev",
+    "aistudio.google.com", "cloud.google.com", "support.google.com", "blog.google",
+    "antigravity.google", "x.com", "twitter.com", "github.com",
+})
 RESERVED = re.compile(r"(?<![a-z0-9])(cage|guest|vm)(?![a-z0-9])|virtual machine|虚拟机|客机", re.I)
 TIMEOUT = 5
 CACHE_TTL = 180

@@ -513,6 +513,26 @@ class ResetTests(unittest.TestCase):
                 path.symlink_to(path.with_suffix(".backup"))
                 self.assertIsNone(reset.read_forecast(10))
 
+    def test_initialize_without_manifest_in_runtime_dir(self):
+        manifest = json.loads((ROOT / "plugin.json").read_text())
+        self.assertEqual(manifest["version"], reset.VERSION)
+        self.assertCountEqual(
+            manifest["contributes"]["views"][0]["openUrls"],
+            [f"https://{host}/*" for host in reset.LINK_HOSTS],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime_script = Path(tmp) / "server.py"
+            shutil.copy2(ROOT / "server.py", runtime_script)
+            req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}) + "\n"
+            proc = subprocess.run(
+                ["python3", "-B", str(runtime_script)],
+                input=req, capture_output=True, text=True, timeout=5, check=True,
+                env={**os.environ, "HOME": tmp},
+            )
+            reply = json.loads(proc.stdout.splitlines()[0])
+            self.assertEqual(reply["id"], 1)
+            self.assertEqual(reply["result"]["serverInfo"]["version"], reset.VERSION)
+
 @unittest.skipUnless(os.environ.get("CODEX_RESET_LIVE") == "1" and shutil.which("codex"),
                      "opt in with CODEX_RESET_LIVE=1 and install Codex CLI")
 class LiveTests(unittest.TestCase):
