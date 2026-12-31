@@ -1,7 +1,7 @@
 {
   "name": "codex-reset",
-  "displayName": "Bonus Reset Forecast",
-  "version": "0.5.0",
+  "displayName": "Reset Forecast",
+  "version": "0.6.0",
   "description": "Track bonus quota resets, reset credits, temporary boosts and outage compensation, plus recurring resets and subscription expiry for local T3 and CLI accounts.",
   "icon": "icon.svg",
   "engines": { "cage": ">=0.2.1" },
@@ -15,15 +15,13 @@
     "views": [
       {
         "id": "dashboard",
-        "title": "Bonus Reset Forecast",
+        "title": "Reset Forecast",
         "icon": "icon.svg",
         "entry": "view/index.html",
         "server": "limits",
         "presentation": "page",
         "openUrls": [
-          "https://status.claude.com/*",
-          "https://status.openai.com/*",
-          "https://status.cloud.google.com/*",
+          "https://aihot.news/*",
           "https://support.claude.com/*",
           "https://www.anthropic.com/*",
           "https://claude.com/*",

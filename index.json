@@ -3,7 +3,7 @@
   "plugins": [
     {
       "name": "codex-reset",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "description": "Track bonus quota resets, reset credits, temporary boosts and outage compensation, plus recurring resets and subscription expiry for local T3 and CLI accounts.",
       "permissions": [],
       "author": {
@@ -12,67 +12,67 @@
       },
       "i18n": {
         "zh-CN": {
-          "displayName": "额外重置预告",
+          "displayName": "重置预告",
           "description": "查看额外额度重置、重置卡、限时加赠与故障补偿，跟踪本机 T3 和命令行账号的自然重置与订阅到期日。"
         },
         "zh-TW": {
-          "displayName": "額外重設預告",
+          "displayName": "重設預告",
           "description": "查看額外額度重設、重設卡、限時加贈與故障補償，追蹤本機 T3 和命令列帳號的例行重設與訂閱到期日。"
         },
         "ru": {
-          "displayName": "Прогноз дополнительных сбросов",
+          "displayName": "Прогноз сбросов",
           "description": "Отслеживайте дополнительные сбросы квот, талоны на сброс, временные бонусы и компенсации за сбои, а также плановые сбросы и сроки подписок локальных аккаунтов T3 и CLI."
         },
         "ar": {
-          "displayName": "توقعات إعادة الضبط الإضافية",
+          "displayName": "توقعات إعادة الضبط",
           "description": "تابع عمليات إعادة ضبط الحصص الإضافية وأرصدة إعادة الضبط والزيادات المؤقتة وتعويضات الأعطال، ومواعيد إعادة الضبط الدورية وانتهاء الاشتراكات لحسابات T3 وCLI المحلية."
         },
         "fa": {
-          "displayName": "پیش‌بینی بازنشانی‌های اضافی",
+          "displayName": "پیش‌بینی بازنشانی‌ها",
           "description": "بازنشانی‌های اضافی سهمیه، اعتبار بازنشانی، افزایش موقت و جبران اختلال را در کنار زمان بازنشانی دوره‌ای و پایان اشتراک حساب‌های محلی T3 و CLI پیگیری کنید."
         },
         "ko": {
-          "displayName": "추가 초기화 예고",
+          "displayName": "초기화 예고",
           "description": "추가 한도 초기화, 초기화 이용권, 한시적 한도 확대와 장애 보상을 확인하고 로컬 T3 및 CLI 계정별 정기 초기화와 구독 만료일을 추적하세요."
         },
         "es": {
-          "displayName": "Previsión de reinicios adicionales",
+          "displayName": "Previsión de reinicios",
           "description": "Consulta reinicios de cuota adicionales, créditos de reinicio, aumentos temporales y compensaciones por fallos, además de los reinicios periódicos y el vencimiento de las suscripciones de tus cuentas locales de T3 y CLI."
         },
         "my": {
-          "displayName": "အပိုပြန်လည်သတ်မှတ်မှု ခန့်မှန်းချက်",
+          "displayName": "ပြန်လည်သတ်မှတ်မှု ခန့်မှန်းချက်",
           "description": "ခွဲတမ်းအပိုပြန်လည်သတ်မှတ်မှု၊ ပြန်သတ်မှတ်ခွင့်၊ ယာယီတိုးမြှင့်မှုနှင့် ဝန်ဆောင်မှုပြတ်တောက်မှုအတွက် လျော်ကြေးအပြင် စက်တွင်း T3 နှင့် CLI အကောင့်များ၏ ပုံမှန်ပြန်သတ်မှတ်ချိန်နှင့် စာရင်းသွင်းမှု သက်တမ်းကုန်ရက်ကို ကြည့်ပါ။"
         },
         "be": {
-          "displayName": "Прагноз дадатковых скідаў",
+          "displayName": "Прагноз скідаў",
           "description": "Сачыце за дадатковымі скідамі квот, талонамі на скід, часовымі бонусамі і кампенсацыямі за збоі, а таксама за планавымі скідамі і тэрмінамі падпісак лакальных акаўнтаў T3 і CLI."
         },
         "ps": {
-          "displayName": "د اضافي بیا تنظیم وړاندوینه",
+          "displayName": "د بیا تنظیم وړاندوینه",
           "description": "د ونډې اضافي بیا تنظیم، د بیا تنظیم امتیازونه، لنډمهاله زیاتوالی او د خدمت د ګډوډۍ جبران، او د ځايي T3 او CLI حسابونو منظم بیا تنظیم او د ګډون پای نېټې وڅارئ."
         },
         "prs": {
-          "displayName": "پیش‌بینی بازنشانی‌های اضافی",
+          "displayName": "پیش‌بینی بازنشانی‌ها",
           "description": "بازنشانی‌های اضافی سهمیه، اعتبار بازنشانی، افزایش موقت و جبران اختلال را همراه با زمان بازنشانی منظم و ختم اشتراک حساب‌های محلی T3 و CLI دنبال کنید."
         },
         "am": {
-          "displayName": "የተጨማሪ እድሳት ትንበያ",
+          "displayName": "የእድሳት ትንበያ",
           "description": "ተጨማሪ የኮታ እድሳቶችን፣ የእድሳት ክሬዲቶችን፣ ጊዜያዊ ጭማሪዎችንና የአገልግሎት መቋረጥ ካሳን እንዲሁም የአካባቢ T3 እና CLI መለያዎችን መደበኛ እድሳትና የደንበኝነት ማብቂያ ቀን ይከታተሉ።"
         },
         "so": {
-          "displayName": "Saadaasha cusboonaysiinta dheeraadka ah",
+          "displayName": "Saadaasha cusboonaysiinta",
           "description": "La soco cusboonaysiinta dheeraadka ah ee qoondada, dhibcaha cusboonaysiinta, kordhinta ku meel gaarka ah iyo magdhawga hakadka, iyo xilliyada cusboonaysiinta caadiga ah iyo dhammaadka rukumada akoonnada maxalliga ah ee T3 iyo CLI."
         },
         "ti": {
-          "displayName": "ትንበያ ተወሳኺ ምሕዳስ",
+          "displayName": "ትንበያ ምሕዳስ",
           "description": "ተወሳኺ ምሕዳስ ብጽሒት፣ ክሬዲት ምሕዳስ፣ ግዝያዊ ወሰኽን ካሕሳ ምቁራጽ ኣገልግሎትን፣ ከምኡውን ስሩዕ ምሕዳስን ዕለት ምውዳእ ምዝገባን ናይ ከባብያዊ ሕሳባት T3ን CLIን ተኸታተሉ።"
         },
         "fr": {
-          "displayName": "Prévisions de réinitialisations supplémentaires",
+          "displayName": "Prévisions de réinitialisations",
           "description": "Suivez les réinitialisations supplémentaires de quotas, les crédits de réinitialisation, les bonus temporaires et les compensations après incident, ainsi que les réinitialisations périodiques et les échéances des abonnements de vos comptes locaux T3 et CLI."
         }
       },
-      "displayName": "Bonus Reset Forecast",
+      "displayName": "Reset Forecast",
       "categories": [
         "developer"
       ],
@@ -93,15 +93,13 @@
         "views": [
           {
             "id": "dashboard",
-            "title": "Bonus Reset Forecast",
+            "title": "Reset Forecast",
             "icon": "icon.svg",
             "entry": "view/index.html",
             "server": "limits",
             "presentation": "page",
             "openUrls": [
-              "https://status.claude.com/*",
-              "https://status.openai.com/*",
-              "https://status.cloud.google.com/*",
+              "https://aihot.news/*",
               "https://support.claude.com/*",
               "https://www.anthropic.com/*",
               "https://claude.com/*",
@@ -123,9 +121,9 @@
       },
       "runtime": "python3",
       "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/codex-reset/icon.svg",
-      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.5.0.tar.gz",
-      "sha256": "50d92ae4a6dbc1e85673fa8be526fbfea2ad700266071a1d842da9deeaaeda5d",
-      "bytes": 46450
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.6.0.tar.gz",
+      "sha256": "aee47596b42efbfc8ba56d2c444d5f9d4aebf51d31b2ef48d86df0fab5525693",
+      "bytes": 45844
     },
     {
       "name": "gitfourchette-app",

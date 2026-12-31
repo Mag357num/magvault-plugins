@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -16,7 +17,8 @@ import shutil
 ROOT = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("reset", ROOT / "server.py")
 reset = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(reset)
+with patch.object(sys, "dont_write_bytecode", True):
+    spec.loader.exec_module(reset)
 
 
 class ResetTests(unittest.TestCase):
@@ -24,13 +26,12 @@ class ResetTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        self.real_home = os.environ.get("HOME", "")
         reset.ACCOUNT_CACHE.clear()
         self.addCleanup(reset.ACCOUNT_CACHE.clear)
         reset.CACHE.clear()
         self.addCleanup(reset.CACHE.clear)
         env = patch.dict(os.environ, {"MAGVAULT_QUOTA_RESET_FEED_URL": reset.FEED_URL,
-                                      "HOME": str(self.home), "CODEX_RESET_FORECAST_FILE": "", "T3CODE_HOME": "", "CODEX_HOME": "",
+                                      "HOME": str(self.home), "CODEX_RESET_CACHE_FILE": "", "CODEX_RESET_FORECAST_FILE": "", "T3CODE_HOME": "", "CODEX_HOME": "",
                                       "AGY_UNIFIED_LOGIN": "", "CLAUDE_CONFIG_DIR": ""})
         env.start()
         self.addCleanup(env.stop)
@@ -169,7 +170,7 @@ class ResetTests(unittest.TestCase):
         self.assertEqual(runner.call_count, 2)
         get(True)
         self.assertEqual(runner.call_count, 3)
-        with patch.object(reset.time, "monotonic", return_value=reset.time.monotonic() + reset.CACHE_TTL + 1):
+        with patch.object(reset.time, "time", return_value=reset.time.time() + reset.CACHE_TTL + 1):
             get()
         self.assertEqual(runner.call_count, 4)
         with patch.dict(os.environ, AGY_UNIFIED_LOGIN="0"):
@@ -337,21 +338,9 @@ class ResetTests(unittest.TestCase):
                      source_url="https://openai.com/news/", expires_at=300)
         forecast = dict(event, status="upcoming", expected_at=200, kind="global_reset")
         feed = dict(ok=True, schema_version=1, events=[event, dict(event, expires_at=99)],
-                    forecasts=[dict(forecast, provider=p) for p in reset.HOSTS] +
+                    forecasts=[dict(forecast, provider=p) for p in reset.AIHOT] +
                     [dict(forecast, expected_at=99), dict(forecast, status="completed"), dict(forecast, kind="scheduled_reset")])
-        incident = dict(id="a", name="Claude Code rate limits", status="resolved", updated_at=80,
-                        incident_updates=[{"body": "Recovered"}])
-        data = {
-            "feed": feed,
-            "anthropic_summary": {"status": {"indicator": "none"}, "incidents": [incident]},
-            "anthropic_incidents": {"incidents": [incident]},
-            "openai_summary": {"status": {"indicator": "minor"}},
-            "openai_incidents": {"incidents": [dict(incident, name="API outage", updated_at=95)]},
-            "google": [{"external_desc": "Storage", "begin": 89},
-                       {"external_desc": "Regional errors", "begin": 83, "severity": "high",
-                        "affected_products": [{"title": "Vertex AI"}]}],
-        }
-        urls = {url: data[name] for name, url in reset.public_sources().items()}
+        urls = {reset.FEED_URL: feed}
         usage = {"rateLimits": {"planType": "pro", "primary": {"usedPercent": 33, "resetsAt": 110},
                                 "secondary": {"usedPercent": 80, "resetsAt": 210}},
                  "rateLimitResetCredits": {"availableCount": 1, "credits": [
@@ -359,10 +348,7 @@ class ResetTests(unittest.TestCase):
         with patch.object(reset.time, "time", return_value=100), patch.object(reset, "read_forecast", return_value=None):
             result = reset.fetch_all(fetcher=urls.__getitem__, reader=lambda: usage)
         self.assertTrue(result["cloudAvailable"])
-        self.assertEqual({k: p["status"] for k, p in result["providers"].items()},
-                         dict(anthropic="operational", openai="degraded", google="outage"))
-        self.assertEqual([e["occurredAt"] for e in result["incidents"]], [80])
-        self.assertEqual(result["incidents"][0]["summary"], "Recovered")
+        self.assertNotIn("incidents", result)
         self.assertEqual([e["phase"] for e in result["events"]], ["expired", "rolling_out", "expired", "confirmed"])
         self.assertEqual(result["events"][1]["sourceUrl"], event["source_url"])
         self.assertEqual(result["forecasts"], result["dailyForecast"])
@@ -383,8 +369,7 @@ class ResetTests(unittest.TestCase):
             self.assertEqual(reset.find_codex(), str(binary))
 
     def test_public_handles_are_exact_and_do_not_exempt_private_content(self):
-        self.assertEqual(reset.FETCH_HOSTS, {reset.FEED_HOST, "status.openai.com", "status.claude.com",
-                                             "status.cloud.google.com"})
+        self.assertEqual(reset.FETCH_HOSTS, {reset.FEED_HOST, "aihot.news"})
         for handle in ("@thsottiaux", "@ajambrosino", "@_mohansolo", "@claudedevs", "@lydiahallie",
                        "@AnthropicAI", "@claudeai", "@OpenAIDevs", "@GoogleAI"):
             notice = dict(provider="google", title_en="Reset", kind="global_reset", status="completed",
@@ -393,7 +378,7 @@ class ResetTests(unittest.TestCase):
             self.assertEqual((row["authorHandle"], row["summary"]), (handle, notice["summary_en"]))
         for private in ("@unknown", "@GoogleAI_x", "@claudeai.fake", "@claudeai-private",
                         "mail@GoogleAI.com", "a@b.test", "Bearer secret", "token=abc", "sk-abcdefgh",
-                        "/home/example", r"C:\Users\example", "/tmp/name", "guest",
+                        "/" + "home/example", "C:\\" + "Users\\example", "/tmp/name", "guest",
                         "12345678-1234-1234-1234-123456789012"):
             with self.subTest(private=private):
                 self.assertEqual(reset.clean("@OpenAIDevs " + private), "")
@@ -441,7 +426,7 @@ class ResetTests(unittest.TestCase):
             feed["events"].append(entry(10, "promo_boost"))
             result = fetch()
             self.assertEqual(result["stats"], dict(days=90, total=3, directReset=1, resetCredit=1, promoBoost=1,
-                                                   incidentCompensation=0, daysSinceLast=2, medianIntervalDays=4))
+                                                   incidentCompensation=0, daysSinceLast=2, medianIntervalDays=None))
             self.assertIn(["reset_credit"], result["calendarDays"].values())
             previous = reset.statistics([dict(phase="confirmed", occurredAt=now-91*86400)], now)
             self.assertEqual((previous["total"], previous["daysSinceLast"]), (0, 91))
@@ -461,15 +446,208 @@ class ResetTests(unittest.TestCase):
         self.assertEqual(result["forecasts"][0]["estimateBasis"], "historical_estimate")
         self.assertEqual(result["stats"]["total"], 0)
 
-    def test_google_latest_recovery_and_unrelated_incidents(self):
-        incident = dict(external_desc="Gemini capacity issues", begin=80, status_impact="SERVICE_OUTAGE",
-                        most_recent_update={"status": "AVAILABLE", "text": "Restored"})
-        status, events = reset.official("google", {"google": [incident, {"external_desc": "Storage quota", "begin": 88}, {"external_desc":"Gemini timeout", "begin": 90, "end": 91}]})
-        self.assertEqual(status, "operational")
-        self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["status"], "resolved")
-        self.assertEqual(events[0]["summary"], "Restored")
-        self.assertEqual(reset.official("google", {"google": [{}]})[0], "offline")
+    def test_aihot_projection_classification_and_receipts(self):
+        post = dict(author="thsottiaux", publishedAt="2026-12-31T05:36:00Z", stage="预告",
+                    text="short", fullText="@Cowsep 明天\n重置", fullOriginalText="@Cowsep Tomorrow",
+                    url="https://x.com/i/status/123", context=[dict(author="Cowsep", relation="reply",
+                    text="@drunkardleo 你好", originalText="Hi", url="https://x.com/i/status/345")] * 6)
+        event = dict(id="a", type="direct_reset", status="announced", createdAt="2026-12-29T23:00:00Z",
+                     presentation=dict(phase="announced", expired=False, audienceZh="所有人", productsZh="Gemini"),
+                     schedule={"from": "2026-12-31T08:00:00Z", "label": "北京时间预计 16:00"},
+                     estimate={"label": "预计明天"}, posts=[post] * 11, url="https://aihot.news/codex-reset")
+        receipt = dict(day="2026-12-30", observed={"from":"2026-12-30T01:43:00Z", "through":"2026-12-30T02:00:00Z"})
+        events = [event, dict(event, presentation=dict(phase="announced", expired=True)),
+                  dict(event, id="b", presentation=dict(phase="announced", expired=True, receipt=receipt)),
+                  dict(event, id="c", occurredOn="2026-12-25", status="confirmed", presentation={"receipt":receipt}),
+                  dict(event, id="d", confirmedAt="2026-12-20T17:00:00Z", presentation=dict(phase="completed")),
+                  dict(event, id="e", presentation=dict(phase="mostly", startedAt="2026-12-18T18:00:00Z")),
+                  dict(event, id="f", presentation=dict(phase="received")),
+                  dict(event, id="g", presentation=dict(phase="in_progress", expired=True))]
+        feed = reset.project_feed(dict(schemaVersion=1, events=events))
+        items = list(reset.public_items("openai", feed))
+        self.assertEqual([i["day"] for i in items], ["2026-12-" + str(d) for d in [31,30,25,21,19,30,30]])
+        self.assertEqual([i["phase"] for i in items], ["announced"] + ["confirmed"] * 6)
+        self.assertEqual(items[1]["receiptNoteZh"], "实测到账 09:43–10:00")
+        item = items[0]
+        self.assertEqual((item["sourceUrl"], item["scheduleLabel"], item["estimateLabel"], item["audienceZh"]),
+                         (event["url"], event["schedule"]["label"], "预计明天", "所有人"))
+        self.assertEqual(len(item["posts"]), 10)
+        first = item["posts"][0]
+        self.assertEqual(len(first["context"]), 5)
+        self.assertEqual(first["context"][0]["text"], "@drunkardleo 你好")
+        self.assertEqual((first["displayName"], first["text"], first["originalText"], first["url"]),
+                         ("Tibo", post["fullText"], post["fullOriginalText"], post["url"]))
+        self.assertEqual(first["publishedAt"], reset.epoch(post["publishedAt"]))
+        self.assertEqual(reset.project_feed(feed), feed)
+        same = dict(items[1], id="corrected", occurredAt=items[1]["occurredAt"] + 1)
+        stats = reset.statistics([items[0], items[1], same, dict(items[2], formUnclear=True)], items[0]["occurredAt"])
+        self.assertEqual(stats["directReset"], 1)
+
+    def test_aihot_public_text_and_link_boundaries(self):
+        self.assertEqual(reset.clean_public_text("@Cowsep\n@drunkardleo"), "@Cowsep\n@drunkardleo")
+        for private in ("me+one@example.com", "sk-x", "ya29.xyz", "eyJabc", "Bearer abc", "ghp" + "_123",
+                        "/" + "home/person", "/" + "Users/User", "C:\\" + "Users\\Name", "guest", "a\u202eb",
+                        "12345678-1234-1234-1234-123456789012", "虚拟机"):
+            self.assertEqual(reset.clean_public_text("a " * 1300 + private), "")
+        for url in ("https://x.com.bad/test", "https://x.com/%2Fhome%2Fperson", "https://x.com/a?token=x",
+                    "https://x.com/guest", "https://user@x.com/"):
+            self.assertIsNone(reset.public_url(url))
+        self.assertEqual(reset.account_label("@Cowsep", "Safe"), "Safe")
+
+    def test_parallel_primary_feeds_and_fallback_only_on_total_failure(self):
+        from threading import Barrier
+        self.settings({})
+        os.environ.pop("MAGVAULT_QUOTA_RESET_FEED_URL")
+        gate = Barrier(3, timeout=1)
+        def fetch(url):
+            gate.wait()
+            if url == reset.AIHOT["google"]:
+                return dict(schemaVersion=1, events=[])
+            raise TimeoutError()
+        callback = Mock(side_effect=fetch)
+        self.assertTrue(reset.fetch_all(scope="public", fetcher=callback)["cloudAvailable"])
+        self.assertCountEqual([call.args[0] for call in callback.call_args_list], reset.AIHOT.values())
+        reset.CACHE.clear()
+        reset.cache_path().unlink()
+        callback = Mock(return_value={"ok":True, "schema_version":1})
+        self.assertTrue(reset.fetch_all(scope="public", fetcher=callback)["cloudAvailable"])
+        self.assertEqual(callback.call_count, 4)
+        self.assertEqual(callback.call_args.args[0], reset.FEED_URL)
+
+    def test_public_gzip_etag_retry_and_disk_cache(self):
+        import gzip
+        from email.message import Message
+        from io import BytesIO
+        self.settings({})
+        os.environ.pop("MAGVAULT_QUOTA_RESET_FEED_URL")
+        os.environ["CODEX_RESET_CACHE_FILE"] = str(self.home / "custom/cache.json")
+        path = reset.cache_path()
+        now = 1800000000
+        event = dict(type="direct_reset", status="confirmed", createdAt=now-1, title="hello",
+                     posts=[dict(author="thsottiaux", text="private@example.invalid", originalText="ghp" + "_secret")])
+        payload = json.dumps(dict(schemaVersion=1, events=[event], monitor={"secret":str(self.home)})).encode()
+        calls = []
+        def open_url(request, timeout):
+            calls.append(request)
+            response = BytesIO(gzip.compress(payload))
+            response.headers = Message()
+            for name, value in [("Content-Encoding","gzip"), ("ETag",'W/"public"'), ("Cache-Control","public, max-age=900")]:
+                response.headers[name] = value
+            return response
+        def load(at, force=False):
+            reset.CACHE.clear()
+            with patch.object(reset.time, "time", return_value=at):
+                return reset.fetch_all(scope="public", force=force)
+        with patch.object(reset, "build_opener") as opener, patch.object(reset, "getproxies", return_value={}):
+            op = opener.return_value.open
+            op.side_effect = open_url
+            first = load(now)
+            self.assertEqual(len(first["events"]), 3)
+            self.assertEqual(len(calls), 3)
+            self.assertEqual({k.lower():v for k,v in calls[0].header_items()},
+                             {"accept":"application/json", "accept-encoding":"gzip", "user-agent":"aihot-api/2.0.0"})
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            for secret in ("private@", "ghp" + "_", str(self.home), "secret"):
+                self.assertNotIn(secret, path.read_text())
+            self.assertEqual(load(now+899)["events"], first["events"])
+            self.assertEqual(op.call_count, 3)
+            op.side_effect = HTTPError("", 304, "", {}, None)
+            self.assertEqual(load(now+900)["events"], first["events"])
+            self.assertEqual(op.call_count, 6)
+            self.assertEqual(op.call_args.args[0].get_header("If-none-match"), 'W/"public"')
+            op.side_effect = HTTPError("", 429, "", {"Retry-After":"1800"}, None)
+            load(now+901, True)
+            self.assertEqual(load(now+2600, True)["events"], first["events"])
+            self.assertEqual(op.call_count, 9)
+            self.assertEqual(json.loads(path.read_text())["public"]["openai"]["retryAfter"], now+2701)
+            self.assertGreater(reset.retry_deadline("Sat, 01 Jan 2028 00:00:00 GMT", now), now+600)
+
+    def test_compressed_and_expanded_size_limits(self):
+        from io import BytesIO
+        with patch.object(reset, "build_opener") as opener, patch.object(reset, "getproxies", return_value={}):
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.headers = {"Content-Encoding": "gzip"}
+            response.read.return_value = b"x" * ((4 << 20) + 1)
+            with self.assertRaisesRegex(ValueError, "too large"):
+                reset.fetch_json(reset.AIHOT["openai"])
+            response.read.assert_called_once_with((4 << 20) + 1)
+            response.read.return_value = b"compressed"
+            with patch.object(reset.gzip, "GzipFile", return_value=BytesIO(b"x" * ((8 << 20) + 1))):
+                with self.assertRaisesRegex(ValueError, "too large"):
+                    reset.fetch_json(reset.AIHOT["openai"])
+
+    def test_cache_refuses_links_and_untrusted_fields(self):
+        path = self.home / "cache.json"
+        target = self.home / "original"
+        target.write_text("unchanged")
+        path.symlink_to(target)
+        reset.save_cache(path)
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(target.read_text(), "unchanged")
+        alias = self.home / "link"
+        alias.symlink_to(self.home)
+        reset.save_cache(alias / "bad.json")
+        self.assertFalse((self.home / "bad.json").exists())
+        self.assertEqual(reset.restore_windows([dict(id="primary", group="codex", kind="session",
+                         label="me@example.com", usedPercent=50)], 0), [])
+
+    def test_public_never_probes_and_accounts_only_refreshes_changed_credentials(self):
+        self.settings({"codex":{"driver":"codex", "displayName":"Personal"}})
+        path = self.home / ".codex/auth.json"
+        path.parent.mkdir()
+        claims = {"https://api.openai.com/auth":{"chatgpt_subscription_active_until":1800000000}}
+        token = "header." + base64.urlsafe_b64encode(json.dumps(claims).encode()).decode() + ".sig"
+        path.write_text(json.dumps({"tokens":{"id_token":token}}))
+        reader = Mock(return_value={"rateLimits":{"primary":{"usedPercent":25,"resetsAt":1800000001}}})
+        public = Mock(return_value={})
+        def read(scope, force=False):
+            return reset.fetch_all(scope=scope, force=force, reader=reader, fetcher=public)
+        report = read("public")
+        self.assertTrue(report["accountsPending"])
+        self.assertEqual(report["accounts"][0]["subscription"]["expiresAt"], 1800000000)
+        reader.assert_not_called()
+        read("accounts")
+        public.assert_called_once()
+        reset.ACCOUNT_CACHE.clear()
+        reset.CACHE.clear()
+        self.assertNotIn(token, reset.cache_path().read_text())
+        self.assertNotIn("Personal", reset.cache_path().read_text())
+        self.assertFalse(read("public")["accountsPending"])
+        self.assertEqual(read("accounts")["accounts"][0]["windows"][0]["remainingPercent"], 75)
+        reader.assert_called_once()
+        path.write_text("{}")
+        self.assertTrue(read("public")["accountsPending"])
+        self.assertEqual(read("public")["accounts"][0]["windows"], [])
+        read("accounts")
+        read("accounts", True)
+        self.assertEqual(reader.call_count, 3)
+
+    def test_agy_concurrency_and_public_scope(self):
+        import threading
+        root = self.settings({str(i):{"driver":"antigravity"} for i in range(6)})
+        for i in range(6):
+            folder = root / "providers/antigravity" / hashlib.sha256(str(i).encode()).hexdigest() / "antigravity-acp"
+            folder.mkdir(parents=True)
+            (folder / reset.AGY_TOKEN).write_text("private")
+        gate = threading.Barrier(2, timeout=1)
+        lock = threading.Lock()
+        active = peak = 0
+        def run(name, raw):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            gate.wait()
+            with lock:
+                active -= 1
+            return {"command":{"data":{"groups":[{"buckets":[{"id":"gemini-5h","remaining_fraction":1}]}]}}}
+        runner = Mock(side_effect=run)
+        self.assertTrue(self.report(scope="public", agy_runner=runner)["accountsPending"])
+        runner.assert_not_called()
+        self.report(scope="accounts", agy_runner=runner)
+        self.assertEqual((runner.call_count, peak), (6, 2))
+        self.assertFalse(self.report(scope="public", agy_runner=runner)["accountsPending"])
+        self.assertNotIn("private", reset.cache_path().read_text())
 
     def test_mcp_offline_optional_personal_usage(self):
         params = {"name": "codex_rate_limits", "arguments": {}}
@@ -490,7 +668,7 @@ class ResetTests(unittest.TestCase):
                 self.assertEqual(report["dailyForecast"], [])
                 self.assertEqual(report["forecasts"], [])
                 self.assertNotIn("private", str(report))
-        for bad in [{"force": 1}, {"url": "invalid"}, []]:
+        for bad in [{"scope":"invalid"}, {"scope":[]}, {"force": 1}, {"url": "invalid"}, []]:
             params["arguments"] = bad
             self.assertTrue(reset.answer(request)["isError"])
 
@@ -498,12 +676,12 @@ class ResetTests(unittest.TestCase):
         fetch = Mock(return_value={})
         reader = Mock(side_effect=FileNotFoundError())
         with patch.object(reset, "read_forecast", return_value=None):
-            for force, expected in [(False, 6), (False, 6), (True, 12)]:
+            for force, expected in [(False, 1), (False, 1), (True, 2)]:
                 reset.fetch_all(force, fetcher=fetch, reader=reader)
                 self.assertEqual(fetch.call_count, expected)
-            with patch.object(reset.time, "monotonic", return_value=reset.time.monotonic() + 181):
+            with patch.object(reset.time, "monotonic", return_value=reset.time.monotonic() + 601):
                 reset.fetch_all(fetcher=fetch, reader=reader)
-                self.assertEqual(fetch.call_count, 18)
+                self.assertEqual(fetch.call_count, 3)
         self.assertEqual(reader.call_count, 4)
 
     def test_https_allowlist_and_malformed_response(self):
@@ -523,14 +701,14 @@ class ResetTests(unittest.TestCase):
                 reset.fetch_json(reset.FEED_URL)
             request = opener.return_value.open.call_args.args[0]
             self.assertEqual(opener.return_value.open.call_args.kwargs["timeout"], 5)
-            self.assertEqual(set(k.lower() for k, _ in request.header_items()), {"user-agent", "accept"})
+            self.assertEqual(set(k.lower() for k, _ in request.header_items()), {"user-agent", "accept", "accept-encoding"})
             self.assertIsNone(reset.NoRedirects().redirect_request(None))
         bad = {"status": {"indicator": []}, "incidents": [None, {"name": {}, "id": []}],
                "ok": True, "schema_version": 1, "events": [{"provider": []}], "forecasts": 1}
         with patch.dict(os.environ, {"MAGVAULT_QUOTA_RESET_FEED_URL": "http://localhost/"}):
             fetch = Mock(return_value=bad)
             report = reset.fetch_all(fetcher=fetch, reader=lambda: {})
-            self.assertEqual(fetch.call_count, 5)
+            self.assertEqual(fetch.call_count, 0)
             self.assertFalse(report["cloudAvailable"])
         result = reset.fetch_all(fetcher=lambda url: bad, reader=lambda: {})
         self.assertEqual(result["events"], [])
@@ -549,6 +727,9 @@ class ResetTests(unittest.TestCase):
     def test_initialize_without_manifest_in_runtime_dir(self):
         manifest = json.loads((ROOT / "plugin.json").read_text())
         self.assertEqual(manifest["version"], reset.VERSION)
+        self.assertEqual(manifest["displayName"], "Reset Forecast")
+        self.assertEqual(manifest["kind"], "guest")
+        self.assertEqual(manifest["permissions"], [])
         self.assertCountEqual(
             manifest["contributes"]["views"][0]["openUrls"],
             [f"https://{host}/*" for host in reset.LINK_HOSTS],
@@ -560,11 +741,12 @@ class ResetTests(unittest.TestCase):
             proc = subprocess.run(
                 ["python3", "-B", str(runtime_script)],
                 input=req, capture_output=True, text=True, timeout=5, check=True,
-                env={**os.environ, "HOME": tmp},
+                env={**os.environ, "HOME": tmp, "CODEX_RESET_CACHE_FILE": ""},
             )
             reply = json.loads(proc.stdout.splitlines()[0])
             self.assertEqual(reply["id"], 1)
             self.assertEqual(reply["result"]["serverInfo"]["version"], reset.VERSION)
+
 
 @unittest.skipUnless(os.environ.get("CODEX_RESET_LIVE") == "1" and shutil.which("codex"),
                      "opt in with CODEX_RESET_LIVE=1 and install Codex CLI")

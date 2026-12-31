@@ -3,10 +3,13 @@
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import ExitStack
 import base64
+import gzip
+from io import BytesIO
+from email.utils import parsedate_to_datetime
 import hashlib
 import math
 from tempfile import TemporaryDirectory
-from threading import Lock
+from threading import Lock, Semaphore
 from urllib.error import HTTPError
 import json
 import os
@@ -18,18 +21,22 @@ import stat
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, unquote
 from urllib.request import HTTPRedirectHandler, Request, build_opener, getproxies
 from statistics import median
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 CLIENT = {"name": "codex-reset", "version": VERSION}
 TOOL = {
     "name": "codex_rate_limits",
     "description": "Read OpenAI, Anthropic and Google bonus reset forecasts, reset credits, temporary boosts, compensation history and recurring resets and subscription dates for local T3 and CLI accounts.",
-    "inputSchema": {"type": "object", "properties": {"force": {"type": "boolean"}}, "additionalProperties": False},
+    "inputSchema": {
+        "type": "object", "additionalProperties": False,
+        "properties": {"force": {"type": "boolean"},
+                       "scope": {"type": "string", "enum": ["all", "public", "accounts"]}},
+    },
     "annotations": {"readOnlyHint": True},
 }
 PLANS = set("""
@@ -40,21 +47,22 @@ PLANS = set("""
 """.split())
 FEED_HOST = "cage-private-activation.liuweining930905.workers.dev"
 FEED_URL = f"https://{FEED_HOST}/v1/quota-resets/feed"
-HOSTS = {"anthropic": "status.claude.com", "openai": "status.openai.com",
-         "google": "status.cloud.google.com"}
-FETCH_HOSTS = {FEED_HOST, *HOSTS.values()}
-# The launcher keeps plugin.json outside this directory. Mirror openUrls
-# for source links only; network requests use the narrower FETCH_HOSTS.
+AIHOT = {key: f"https://aihot.news/api/v1/{name}-resets" for key, name in
+         (("openai", "codex"), ("google", "antigravity"), ("anthropic", "claude"))}
+FETCH_HOSTS = {FEED_HOST, "aihot.news"}
 LINK_HOSTS = frozenset({
-    *HOSTS.values(), "support.claude.com", "www.anthropic.com", "claude.com",
+    "aihot.news", "support.claude.com", "www.anthropic.com", "claude.com",
     "help.openai.com", "developers.openai.com", "openai.com", "ai.google.dev",
     "aistudio.google.com", "cloud.google.com", "support.google.com", "blog.google",
     "antigravity.google", "x.com", "twitter.com", "github.com",
 })
 RESERVED = re.compile(r"(?<![a-z0-9])(cage|guest|vm)(?![a-z0-9])|virtual machine|虚拟机|客机", re.I)
 TIMEOUT = 5
-CACHE_TTL = 180
-POOL = ThreadPoolExecutor(max_workers=7)
+PUBLIC_TTL = 600
+CACHE_TTL = 600
+AGY_LIMIT = Semaphore(2)
+loaded_path = None
+POOL = ThreadPoolExecutor(max_workers=3)
 CACHE = {}
 
 
@@ -244,7 +252,7 @@ def bucket_id(value):
     if (isinstance(value, str) and len(value) <= 64
             and re.match(r"^(codex|gpt|spark|o[0-9]|default|model|other)([._-]|$)", value)
             and re.fullmatch(r"[a-z][a-z0-9]{0,15}(?:[._-][a-z0-9]{1,16})*", value)
-            and not RESERVED.search(value)
+            and not RESERVED.search(value) and not PRIVATE.search(value)
             and not re.search(r"(^|[._-])(token|secret|key|sk|uid|acct|user)([._-]|$)", value)):
         return value
 
@@ -333,49 +341,98 @@ def allowed(url, hosts):
         return False
 
 
-def fetch_json(url):
-    if not allowed(url, FETCH_HOSTS):
-        raise ValueError("Invalid public endpoint")
-    # urllib would automatically attach credentials embedded in a proxy address.
-    if "@" in getproxies().get("https", ""):
-        raise ValueError("Authenticated proxy unavailable for public reads")
-    request = Request(url, headers={"Accept": "application/json", "User-Agent": "MagVault-Quota/0.5"})
-    with build_opener(NoRedirects()).open(request, timeout=TIMEOUT) as response:
-        raw = response.read(4 * 1024 * 1024 + 1)
-        if len(raw) > 4 * 1024 * 1024:
+def fetch_json(url, etag="", metadata=None):
+    if not allowed(url, FETCH_HOSTS) or "@" in getproxies().get("https", ""):
+        raise ValueError("Invalid public endpoint or proxy")
+    headers = {"Accept": "application/json", "Accept-Encoding": "gzip", "User-Agent": "aihot-api/2.0.0"}
+    if etag:
+        headers["If-None-Match"] = etag
+    with build_opener(NoRedirects()).open(Request(url, headers=headers), timeout=TIMEOUT) as response:
+        if metadata is not None:
+            metadata.update({k.lower(): v for k, v in response.headers.items()})
+        raw = response.read((4 << 20) + 1)
+        if len(raw) > 4 << 20:
             raise ValueError("Response too large")
+        if response.headers.get("Content-Encoding", "").lower() == "gzip":
+            with gzip.GzipFile(fileobj=BytesIO(raw)) as stream:
+                raw = stream.read((8 << 20) + 1)
+            if len(raw) > 8 << 20:
+                raise ValueError("Response too large")
         return json.loads(raw)
 
 
-def public_sources():
-    urls = {"feed": os.environ.get("MAGVAULT_QUOTA_RESET_FEED_URL", FEED_URL),
-            "google": f"https://{HOSTS['google']}/incidents.json"}
-    for vendor in ("anthropic", "openai"):
-        for page in ("summary", "incidents"):
-            urls[f"{vendor}_{page}"] = f"https://{HOSTS[vendor]}/api/v2/{page}.json"
-    return urls
+def retry_deadline(value, now):
+    try:
+        seconds = int(value) if value.isdigit() else int(parsedate_to_datetime(value).timestamp()) - now
+        return now + max(PUBLIC_TTL, seconds)
+    except (TypeError, ValueError, OverflowError, AttributeError, OSError):
+        return now + PUBLIC_TTL
+
+
+def safe_etag(value):
+    if (isinstance(value, str) and re.fullmatch(r'(?:W/)?"[a-zA-Z0-9._:-]{1,160}"', value)
+            and clean_public_text(value)):
+        return value
+    return ""
+
+
+def read_provider(key, force, fetcher):
+    now = int(time.time())
+    saved = CACHE.get(key, {})
+    body = saved.get("body")
+    if now < saved.get("retryAfter", 0) or (not force and body is not None and
+            0 <= now - saved["fetchedAt"] < saved["maxAge"]):
+        return saved
+    headers = {}
+    try:
+        url = AIHOT[key]
+        try:
+            data = fetcher(url) if fetcher else fetch_json(url, saved.get("etag", ""), headers)
+            body = project_feed(data)
+        except HTTPError as exc:
+            if exc.code == 429:
+                return {**saved, "retryAfter": retry_deadline((exc.headers or {}).get("Retry-After", ""), now)}
+            if exc.code != 304 or body is None:
+                raise
+            headers = {k.lower(): v for k, v in (exc.headers or {}).items()}
+            headers.setdefault("etag", saved.get("etag"))
+        control = headers.get("cache-control", "")
+        match = re.search(r"(?:^|,)\s*max-age\s*=\s*(\d+)", control, re.I)
+        ttl = max(PUBLIC_TTL, int(match[1]) if match else saved.get("maxAge", 0))
+        return {"body": body, "etag": safe_etag(headers.get("etag")), "fetchedAt": int(time.time()),
+                "maxAge": ttl, "retryAfter": 0, "noStore": "no-store" in control.lower()}
+    except Exception:
+        return {**saved, "retryAfter": now + PUBLIC_TTL}
 
 
 def collect_sources(force, fetcher):
-    started = time.monotonic()
-    results, jobs = {}, {}
-    for key, url in public_sources().items():
-        if not allowed(url, FETCH_HOSTS):
-            continue
-        saved = CACHE.get(key)
-        if not force and saved and saved[0] == url and started - saved[1] < CACHE_TTL:
-            results[key] = saved[2]
-        else:
-            jobs[key] = (url, POOL.submit(fetcher, url))
-    if jobs:
-        done, _ = wait([job for _, job in jobs.values()], timeout=TIMEOUT)
-        for key, (url, job) in jobs.items():
-            if job in done and not job.exception():
-                results[key] = job.result()
+    override = os.environ.get("MAGVAULT_QUOTA_RESET_FEED_URL")
+    sources = {}
+    if not override:
+        jobs = {key: POOL.submit(read_provider, key, force, fetcher) for key in AIHOT}
+        for key, job in jobs.items():
+            saved = job.result()
+            if saved.get("noStore"):
+                CACHE.pop(key, None)
             else:
-                job.cancel()
-            CACHE[key] = (url, started, results.get(key))
-    return results
+                CACHE[key] = saved
+            if saved.get("body") is not None:
+                sources[key] = saved["body"]
+        if sources:
+            return sources
+    url = override or FEED_URL
+    if not allowed(url, {FEED_HOST}):
+        return {}
+    now = time.monotonic()
+    cached = CACHE.get("feed")
+    if cached and cached[0] == url and not force and now - cached[1] < PUBLIC_TTL:
+        return {"feed": cached[2]}
+    try:
+        feed = (fetcher or fetch_json)(url)
+    except Exception:
+        feed = None
+    CACHE["feed"] = (url, now, feed)
+    return {"feed": feed}
 
 
 ACCOUNT_POOL = ThreadPoolExecutor(max_workers=12)
@@ -384,7 +441,7 @@ CACHE_LOCK = Lock()
 PROVIDERS = {"codex": "Codex", "claudeAgent": "Claude", "antigravity": "Antigravity"}
 AGY_TOKEN = "antigravity-oauth-token"
 PRIVATE = re.compile(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|[a-f0-9]{16,}|"
-                     r"\b(?:sk-|eyJ|ya29\.|Bearer |user[_-]|acct[_-]|oauth|token|secret)|"
+                     r"\b(?:sk-|eyJ|ya29\.|ghp_|Bearer |user[_-]|acct[_-]|oauth|token|secret)|"
                      r"[/\\](?:home|Users)[/\\]|[A-Za-z0-9_-]{25,}", re.I)
 
 
@@ -510,12 +567,7 @@ def discover_accounts():
     return source if accounts or others or source == "t3" else "none", accounts, others
 
 
-def codex_subscription(folder):
-    path = folder / "auth.json"
-    raw, _ = read_private(path)
-    if raw is None and os.path.lexists(path):
-        # Do not let the CLI reopen an unsafe file after the local read rejected it.
-        raise UsageError("invalid")
+def codex_subscription(raw):
     tokens = mapping(decode_object(raw).get("tokens"))
     claims = {}
     token = tokens.get("id_token")
@@ -660,21 +712,120 @@ def claude_subscription(folder, oauth):
     return sub, slug(meta.get("organizationType"))
 
 
-def cached_windows(key, digest, force, probe):
-    # Retain only projected numeric windows, never a credential or a raw CLI/API response.
+def cache_path():
+    return safe_home(os.environ.get("CODEX_RESET_CACHE_FILE") or Path.home() / ".cache/magvault/codex-reset-cache.json")
+
+
+def restore_windows(values, now):
+    result = []
+    for row in rows(values)[:130]:
+        fields = [row.get(k) for k in ("id", "group", "kind", "label")]
+        if not all(isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_. -]{1,80}", v)
+                   and not PRIVATE.search(v) and not RESERVED.search(v) for v in fields):
+            continue
+        value = window(row, now)
+        if value:
+            result.append(quota_window(*fields, value))
+    return result
+
+
+def load_cache(path):
+    global loaded_path
+    if loaded_path == path and (CACHE or ACCOUNT_CACHE):
+        return
+    CACHE.clear()
+    ACCOUNT_CACHE.clear()
+    loaded_path = path
+    data = decode_object(read_private(path, 32 << 20)[0])
+    now = int(time.time())
+    for key in AIHOT:
+        row = mapping(mapping(data.get("public")).get(key))
+        if not row:
+            continue
+        entry = {"retryAfter": epoch(row.get("retryAfter")) or 0}
+        if row.get("body") and type(row.get("fetchedAt")) is int and epoch(row["fetchedAt"]) is not None:
+            try:
+                body = project_feed(row["body"])
+            except (ValueError, OverflowError):
+                continue
+            entry.update(body=body, fetchedAt=row["fetchedAt"], etag=safe_etag(row.get("etag")),
+                         maxAge=max(PUBLIC_TTL, count(row.get("maxAge")) or 0))
+        CACHE[key] = entry
+    for key, row in mapping(data.get("accounts")).items():
+        digest = mapping(row).get("credentialDigest")
+        fetched = epoch(mapping(row).get("fetchedAt"))
+        if (not re.fullmatch("[a-f0-9]{16}", key) or not isinstance(digest, str)
+                or not re.fullmatch("[a-f0-9]{64}", digest) or fetched is None or not 0 <= now - fetched < CACHE_TTL):
+            continue
+        windows = restore_windows(row.get("windows"), now)
+        if windows:
+            ACCOUNT_CACHE[key] = (digest, fetched, windows)
+
+
+def save_cache(path):
+    """Pin the parent directory for creation, cleanup and atomic replacement."""
+    if not path or not path.name:
+        return
+    with CACHE_LOCK:
+        data = {"public": {key: CACHE[key] for key in AIHOT if key in CACHE},
+                "accounts": {key: {"credentialDigest": digest, "fetchedAt": fetched, "windows": windows}
+                             for key, (digest, fetched, windows) in ACCOUNT_CACHE.items()}}
+    flags = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
+    try:
+        with ExitStack() as stack:
+            parent = None
+            for part in path.parent.parts:
+                try:
+                    folder = os.open(part, flags, dir_fd=parent)
+                except FileNotFoundError:
+                    os.mkdir(part, 0o700, dir_fd=parent)
+                    folder = os.open(part, flags, dir_fd=parent)
+                parent = folder
+                stack.callback(os.close, folder)
+            try:
+                info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+                    return
+            except FileNotFoundError:
+                pass
+            name = ".reset-" + os.urandom(12).hex()
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    stream.write(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+                os.replace(name, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+            finally:
+                try:
+                    os.unlink(name, dir_fd=parent)
+                except FileNotFoundError:
+                    pass
+    except (OSError, ValueError):
+        pass
+
+
+def cached_windows(key, digest, force, probe, public):
     with CACHE_LOCK:
         cached = ACCOUNT_CACHE.pop(key, None)
         if not digest:
             raise UsageError("auth")
-        if cached and not force and cached[0] == digest and time.monotonic() - cached[1] < CACHE_TTL:
+        digest = digest.hex()
+        if cached and (not force or public) and cached[0] == digest and 0 <= time.time() - cached[1] < CACHE_TTL:
             ACCOUNT_CACHE[key] = cached
             return cached[2]
+    if public:
+        raise UsageError("pending")
     windows = probe()
     if not windows:
         raise UsageError("invalid")
-    with CACHE_LOCK:
-        ACCOUNT_CACHE[key] = (digest, time.monotonic(), windows)
+    if key:
+        with CACHE_LOCK:
+            ACCOUNT_CACHE[key] = (digest, int(time.time()), windows)
     return windows
+
+
+def limited_agy(runner, name, raw):
+    with AGY_LIMIT:
+        return agy_windows(runner(name, raw), int(time.time()))
 
 
 def failure(account, code):
@@ -686,7 +837,7 @@ def empty_account(identity):
     return {**identity, "status": "ok", "windows": [], "subscription": {"status": "unavailable"}}
 
 
-def probe_account(spec, force, reader, claude_fetcher, agy_runner):
+def probe_account(spec, force, reader, claude_fetcher, agy_runner, scope):
     identity, folder, primary = spec
     account = empty_account(identity)
     key, driver = identity["accountKey"], identity["driver"]
@@ -695,23 +846,46 @@ def probe_account(spec, force, reader, claude_fetcher, agy_runner):
         if folder is None:
             return failure(account, "invalid")
         if driver == "codex":
-            sub, checked = codex_subscription(folder)
+            path = folder / "auth.json"
+            raw, digest = read_private(path)
+            if raw is None and os.path.lexists(path):
+                with CACHE_LOCK:
+                    ACCOUNT_CACHE.pop(key, None)
+                return failure(account, "invalid")
+            sub, checked = codex_subscription(raw)
             account.update(subscription=sub, subscriptionLastChecked=checked)
-            data = reader() if primary and reader else read_usage(codex_home=folder)
-            personal = normalize(data, int(time.time()))
-            main = personal["rateLimits"]
-            sub["planType"] = sub["planType"] or main["planType"]
-            account.update(credits=main["credits"], resetCredits=personal["resetCredits"])
-            main_id = main["limitId"] or "codex"
-            buckets = personal["rateLimitsByLimitId"]
-            for name, kind, label in (("primary", "session", "5h"), ("secondary", "weekly", "7d")):
-                data = main[name] or buckets.get(main_id, {}).get(name)
-                if data:
-                    account["windows"].append(quota_window(name, "codex", kind, label, data))
-                for model, bucket in buckets.items():
-                    if model != main_id and bucket[name]:
-                        account["windows"].append(quota_window(
-                            f"{model}-{name}", "model", kind, model, bucket[name]))
+            personal = {}
+
+            def codex_windows():
+                data = reader() if primary and reader else read_usage(codex_home=folder)
+                personal.update(normalize(data, int(time.time())))
+                main = personal["rateLimits"]
+                sub["planType"] = sub["planType"] or main["planType"]
+                account.update(credits=main["credits"], resetCredits=personal["resetCredits"])
+                main_id = main["limitId"] or "codex"
+                buckets = personal["rateLimitsByLimitId"]
+                windows = []
+                for name, kind, label in (("primary", "session", "5h"), ("secondary", "weekly", "7d")):
+                    value = main[name] or buckets.get(main_id, {}).get(name)
+                    if value:
+                        windows.append(quota_window(name, "codex", kind, label, value))
+                    for model, bucket in buckets.items():
+                        if model != main_id and bucket[name]:
+                            windows.append(quota_window(f"{model}-{name}", "model", kind, model, bucket[name]))
+                return windows
+
+            # The legacy full call also supplies balances and credit details, which never go to disk.
+            if scope == "all" or not digest:
+                with CACHE_LOCK:
+                    ACCOUNT_CACHE.pop(key, None)
+                if scope == "public":
+                    raise UsageError("pending")
+                account["windows"] = codex_windows()
+                if digest and key and account["windows"]:
+                    with CACHE_LOCK:
+                        ACCOUNT_CACHE[key] = (digest.hex(), int(time.time()), account["windows"])
+            else:
+                account["windows"] = cached_windows(key, digest, force, codex_windows, scope == "public")
             return account, personal
         if driver == "antigravity":
             name = AGY_TOKEN
@@ -721,7 +895,7 @@ def probe_account(spec, force, reader, claude_fetcher, agy_runner):
                     name += "-unified"
             raw, digest = read_private(folder / name)
             account["windows"] = cached_windows(key, digest if raw else None, force,
-                lambda: agy_windows(agy_runner(name, raw), now))
+                lambda: limited_agy(agy_runner, name, raw), scope == "public")
         else:
             raw, digest = read_private(folder / ".credentials.json")
             oauth = mapping(decode_object(raw).get("claudeAiOauth"))
@@ -734,13 +908,15 @@ def probe_account(spec, force, reader, claude_fetcher, agy_runner):
                     or expires is not None and (epoch(expires) or 0) <= now):
                 digest = None
             account["windows"] = cached_windows(key, digest, force,
-                lambda: claude_windows(claude_fetcher(token), now))
+                lambda: claude_windows(claude_fetcher(token), now), scope == "public")
         return account, {}
     except FileNotFoundError:
         code = "missing"
     except HTTPError as exc:
         code = "auth" if exc.code in (401, 403) else "unavailable"
     except UsageError as exc:
+        if str(exc) == "pending":
+            return {**account, "status": "pending"}, {}
         code = str(exc) if str(exc) in ("auth", "invalid", "timeout", "unsupported") else "unavailable"
     except TimeoutError:
         code = "timeout"
@@ -781,13 +957,134 @@ def rows(values):
 TYPES = ("direct_reset", "reset_credit", "promo_boost", "incident_compensation")
 PHASES = ("announced", "rolling_out", "confirmed", "expired")
 BASES = ("official_exact", "official_window", "historical_estimate")
-NAMES = {"openai": "OpenAI", "anthropic": "Anthropic", "google": "Google"}
+NAMES = {"openai": "Codex", "anthropic": "Claude", "google": "Antigravity"}
+
+
+PUBLIC_PRIVATE = re.compile(
+    r"(?<![\w.+-])[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:sk-|ya29\.|eyJ|Bearer\s|gh[pousr]_)|"
+    r"(?:token|secret|api[_-]?key)\s*[:=]|[/\\](?:home|Users|root|tmp|private|etc|var|opt)[/\\]|[a-z]:\\|~[/\\]|"
+    r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|"
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ud800-\udfff]", re.I)
+DISPLAY_NAMES = {"thsottiaux": "Tibo", "ajambrosino": "Andrew", "_mohansolo": "Varun",
+                 "claudedevs": "ClaudeDevs", "lydiahallie": "Lydia", "openaidevs": "OpenAI Developers",
+                 "anthropicai": "Anthropic", "claudeai": "Claude", "googleai": "Google AI"}
+BEIJING = timezone(timedelta(hours=8))
+
+
+def clean_public_text(value, max_len=2400):
+    if not isinstance(value, str) or len(value) > 65536 or RESERVED.search(value) or PUBLIC_PRIVATE.search(value):
+        return ""
+    text = value.strip().replace("\r\n", "\n").replace("\r", "\n")[:max_len]
+    return "" if RESERVED.search(text) else text
+
+
+def public_url(value):
+    if (allowed(value, LINK_HOSTS) and not urlsplit(value).query and clean_public_text(value, 1024)
+            and clean_public_text(unquote(value), 1024)):
+        return value
+
+
+def project_post(post, nested=False):
+    handle = clean_public_text(post.get("author"), 64).lstrip("@")
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,32}", handle):
+        handle = ""
+    item = {"id": clean_public_text(post.get("id"), 80), "author": handle,
+            "displayName": DISPLAY_NAMES.get(handle.lower(), handle),
+            "text": clean_public_text(post.get("fullText") or post.get("text")),
+            "originalText": clean_public_text(post.get("fullOriginalText") or post.get("originalText")),
+            "url": public_url(post.get("url"))}
+    if nested:
+        item["relation"] = "quote" if post.get("relation") == "quote" else "reply"
+    else:
+        item.update(publishedAt=epoch(post.get("publishedAt")), stage=clean_public_text(post.get("stage"), 60),
+                    context=[project_post(c, True) for c in rows(post.get("context"))[:5]])
+    return item
+
+
+def date_string(value):
+    if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            return datetime.fromisoformat(value).date().isoformat()
+        except ValueError:
+            pass
+
+
+def project_feed(data):
+    """Keep only public fields. Reapply the same projection to untrusted disk snapshots."""
+    if not isinstance(data, dict) or count(data.get("schemaVersion")) != 1 or not isinstance(data.get("events"), list):
+        raise ValueError("Invalid public feed")
+    events = []
+    for event in rows(data["events"]):
+        if event.get("type") not in TYPES or event.get("status") not in ("confirmed", "announced"):
+            continue
+        p = mapping(event.get("presentation"))
+        view = {k: clean_public_text(p.get(k), 600) for k in
+                ("phase", "scopeLabel", "audienceZh", "productsZh", "exceptionsZh", "roundId")}
+        view.update(formUnclear=p.get("formUnclear") is True, expired=p.get("expired") is True,
+                    scopeKnown=p.get("scopeKnown") is True, startedAt=epoch(p.get("startedAt")),
+                    reportedAt=epoch(p.get("reportedAt")))
+        if isinstance(p.get("receipt"), dict):
+            receipt = p["receipt"]
+            observed = mapping(receipt.get("observed"))
+            view["receipt"] = {"day": date_string(receipt.get("day")), "verifiedAt": epoch(receipt.get("verifiedAt")),
+                               "observed": {k: epoch(observed.get(k)) for k in ("from", "through")}}
+        item = {k: clean_public_text(event.get(k), 256) for k in ("id", "title", "scope", "status", "type")}
+        item.update(presentation=view, occurredOn=date_string(event.get("occurredOn")),
+                    confirmedAt=epoch(event.get("confirmedAt")), createdAt=epoch(event.get("createdAt")),
+                    url=public_url(event.get("url")), posts=[project_post(post) for post in rows(event.get("posts"))[:10]])
+        for name in ("schedule", "estimate"):
+            period = mapping(event.get(name))
+            item[name] = {"label": clean_public_text(period.get("label"), 256),
+                          "from": epoch(period.get("from")), "through": epoch(period.get("through"))}
+        events.append(item)
+    return {"schemaVersion": 1, "checkedAt": epoch(data.get("checkedAt")), "events": events}
+
+
+def public_items(provider, body):
+    for event in body["events"]:
+        p = event["presentation"]
+        receipt = p.get("receipt")
+        confirmed = (event["status"] == "confirmed" or receipt is not None or
+                     p["phase"] in ("completed", "received", "mostly", "in_progress"))
+        if not confirmed and (p["phase"] != "announced" or p["expired"]):
+            continue
+        observed = (receipt or {}).get("observed", {})
+        schedule = event["schedule"]
+        day = None
+        if confirmed:
+            day = event["occurredOn"] or (receipt or {}).get("day")
+            at = next((v for v in (event["confirmedAt"], p["startedAt"], event["createdAt"]) if v is not None), None)
+        else:
+            at = schedule["from"] if schedule["from"] is not None else event["createdAt"]
+        if not day and at is None:
+            continue
+        if day:
+            midnight = int(datetime.fromisoformat(day).replace(tzinfo=BEIJING).timestamp())
+            at = next((v for v in (observed.get("through"), event["confirmedAt"], p["reportedAt"],
+                       p["startedAt"], at) if v is not None and midnight <= v < midnight + 86400), midnight)
+        else:
+            try:
+                day = datetime.fromtimestamp(at, BEIJING).date().isoformat()
+            except (ValueError, OverflowError, OSError):
+                continue
+        note = ""
+        if observed.get("from") and observed.get("through"):
+            note = "实测到账 " + "–".join(datetime.fromtimestamp(observed[k], BEIJING).strftime("%H:%M")
+                                     for k in ("from", "through"))
+        yield {"provider": provider, "origin": "aihot", "id": event["id"], "roundId": p["roundId"] or event["id"],
+               "day": day, "occurredAt": at, "formUnclear": p["formUnclear"], "resetType": event["type"], "title": event["title"],
+               "phase": "confirmed" if confirmed else "announced", "sourceUrl": event["url"], "url": event["url"],
+               "windowStartAt": schedule["from"], "windowEndAt": schedule["through"],
+               "scheduleLabel": schedule["label"], "estimateLabel": event["estimate"]["label"],
+               "receiptNoteZh": note, "scopeKnown": p["scopeKnown"], "scope": p["scopeLabel"] or event["scope"],
+               "audienceZh": p["audienceZh"], "productsZh": p["productsZh"], "exceptionsZh": p["exceptionsZh"],
+               "posts": event["posts"]}
 
 
 def cloud_items(values, now, forecast=False):
     for item in rows(values)[:100]:
         provider, kind, status = (clean(item.get(k)) for k in ("provider", "kind", "status"))
-        if provider not in HOSTS or kind not in ("global_reset", *TYPES):
+        if provider not in AIHOT or kind not in ("global_reset", *TYPES):
             continue
         reset_type = item.get("reset_type", "direct_reset" if kind == "global_reset" else kind)
         if reset_type not in TYPES or status not in ("active", "upcoming", "completed"):
@@ -838,13 +1135,26 @@ def cloud_items(values, now, forecast=False):
 
 
 def statistics(events, now, full=None):
-    past = [e for e in events if e["phase"] == "confirmed" and e["occurredAt"] <= now]
+    # AIHOT keeps corrections and receipts of uncertain type on the calendar.
+    # Count each identified round just once, and only when its form is known.
+    seen = set()
+    past = []
+    for e in sorted(events, key=lambda item: item["occurredAt"]):
+        if e["phase"] != "confirmed" or e["occurredAt"] > now or e.get("formUnclear"):
+            continue
+        if e.get("roundId"):
+            key = (e["provider"], e["resetType"], e["roundId"])
+            if key in seen:
+                continue
+            seen.add(key)
+        past.append(e)
     latest = max((e["occurredAt"] for e in past), default=None)
-    confirmed = sorted((e for e in past if e["occurredAt"] >= now - 90 * 86400), key=lambda e: e["occurredAt"])
-    times = [e["occurredAt"] for e in confirmed]
+    cutoff = (datetime.fromtimestamp(now, BEIJING).date() - timedelta(days=89)).isoformat()
+    confirmed = [e for e in past if (e["day"] >= cutoff if e.get("day") else e["occurredAt"] >= now - 90 * 86400)]
+    times = [e["occurredAt"] for e in confirmed if e["resetType"] == "direct_reset"]
     counts = dict(zip(TYPES, ("directReset", "resetCredit", "promoBoost", "incidentCompensation")))
-    result = {"days": 90, "total": len(times), "daysSinceLast": (now - latest) // 86400 if latest is not None else None,
-              "medianIntervalDays": median((b - a) / 86400 for a, b in zip(times, times[1:])) if len(times) >= 3 else None,
+    result = {"days": 90, "total": len(confirmed), "daysSinceLast": (now - latest) // 86400 if latest is not None else None,
+              "medianIntervalDays": median((b - a) / 86400 for a, b in zip(times, times[1:])) if len(times) >= 2 else None,
               **{name: sum(e["resetType"] == key for e in confirmed) for key, name in counts.items()}}
     # Only prefer server totals when history may actually have been truncated.
     if len(events) >= 100 and isinstance(full, dict) and full.get("days") == 90:
@@ -852,7 +1162,7 @@ def statistics(events, now, full=None):
         total, days, gap = count(full.get("total")), count(full.get("days_since_last")), full.get("median_interval_days")
         if total == 0 and not past and days is not None and 90 <= days <= now // 86400:
             result["daysSinceLast"] = days
-        if (None not in totals.values() and total == sum(totals.values()) and total > len(times)
+        if (None not in totals.values() and total == sum(totals.values()) and total > len(confirmed)
                 and days is not None and days <= 90 and (total < 3 or type(gap) in (float, int) and 0 <= gap <= 90)):
             result.update(totals, total=total, daysSinceLast=days, medianIntervalDays=gap if total >= 3 else None)
     return result
@@ -867,71 +1177,16 @@ def event_time(event):
 def calendar_days(items):
     days = {}
     for item in items:
-        day = datetime.fromtimestamp(event_time(item), timezone.utc).date().isoformat()
+        day = item.get("day") or datetime.fromtimestamp(event_time(item), BEIJING).date().isoformat()
         days.setdefault(day, []).append(item["resetType"])
     return days
 
 
-QUOTA_INCIDENT = re.compile(r"\b(?:quotas?|rate[ -]?limit\w*|usage limits?|capacity|billing|429|throttl\w*|resource exhausted)\b", re.I)
-GOOGLE_AI = re.compile(r"gemini|vertex\s*ai|generative\s*ai|ai\s*studio|antigravity", re.I)
-
-
-def official(provider, sources):
-    root = f"https://{HOSTS[provider]}/"
-    status, events = "offline", []
-    if provider == "google":
-        incidents = sources.get("google")
-        if isinstance(incidents, list) and (not incidents or any(
-                item.get("external_desc") or item.get("service_name") for item in rows(incidents))):
-            status = "operational"
-        for item in rows(incidents):
-            title = clean(item.get("external_desc"))
-            products = [clean(p.get("title")) for p in rows(item.get("affected_products"))]
-            if not GOOGLE_AI.search(" ".join([title, clean(item.get("service_name")), *products])):
-                continue
-            updates = rows(item.get("updates"))
-            update = item.get("most_recent_update")
-            if not isinstance(update, dict):
-                update = updates[0] if updates else {}
-            impact = update.get("status") or item.get("status") or item.get("status_impact")
-            resolved = bool(item.get("end")) or impact == "AVAILABLE"
-            if not resolved:
-                if item.get("severity") == "high" or impact == "SERVICE_OUTAGE":
-                    status = "outage"
-                elif status != "outage":
-                    status = "degraded"
-            events.append((item, title, clean(update.get("text"), 360),
-                           epoch(item.get("modified")) or epoch(item.get("end")) or epoch(item.get("begin")),
-                           "resolved" if resolved else "active"))
-    else:
-        summary = sources.get(provider + "_summary")
-        summary = summary if isinstance(summary, dict) else {}
-        indicator = summary.get("status")
-        if isinstance(indicator, dict):
-            status = {"none": "operational", "minor": "degraded", "maintenance": "degraded",
-                      "major": "outage", "critical": "outage"}.get(clean(indicator.get("indicator")), "offline")
-        history = sources.get(provider + "_incidents")
-        incidents = rows(history.get("incidents")) if isinstance(history, dict) else []
-        for item in rows(summary.get("incidents")) + incidents:
-            updates = rows(item.get("incident_updates"))
-            text = clean(updates[0].get("body"), 360) if updates else ""
-            events.append((item, clean(item.get("name")), text,
-                           epoch(item.get("updated_at")) or epoch(item.get("created_at")),
-                           clean(item.get("status"), 32)))
-    unique = {}
-    for item, title, text, at, state in events:
-        if not title or at is None or not QUOTA_INCIDENT.search(title + " " + text):
-            continue
-        key = clean(item.get("id"), 80)
-        url = root + "incidents/" + key if re.fullmatch(r"[a-zA-Z0-9_-]+", key) else root
-        unique.setdefault(key or title, {"provider": provider, "kind": "official_status", "origin": "official",
-                                         "title": title, "summary": text, "status": state,
-                                         "occurredAt": at, "sourceUrl": url})
-    return status, sorted(unique.values(), key=lambda e: e["occurredAt"], reverse=True)[:12]
-
-
-def fetch_all(force=False, *, fetcher=None, reader=None, claude_fetcher=None, agy_runner=None):
-    deadline = time.monotonic() + 12
+def fetch_all(force=False, *, scope="all", fetcher=None, reader=None, claude_fetcher=None, agy_runner=None):
+    deadline = time.monotonic() + (35 if scope == "accounts" else 12)
+    path = cache_path()
+    load_cache(path)
+    before = (dict(CACHE), dict(ACCOUNT_CACHE))
     source, specs, others = discover_accounts()
     with CACHE_LOCK:
         active = {identity["accountKey"] for identity, folder, _ in specs if folder}
@@ -939,12 +1194,12 @@ def fetch_all(force=False, *, fetcher=None, reader=None, claude_fetcher=None, ag
             del ACCOUNT_CACHE[key]
     # Retain the original default read even when discovery finds no installed CLI.
     visible = len(specs)
-    if source != "t3" and not any(primary for _, _, primary in specs):
+    if scope == "all" and source != "t3" and not any(primary for _, _, primary in specs):
         folder = safe_home(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
         specs.append(({"driver": "codex", "accountKey": ""}, folder, True))
     jobs = [ACCOUNT_POOL.submit(probe_account, spec, force, reader, claude_fetcher or fetch_claude_oauth_usage,
-                                agy_runner or run_agy) for spec in specs]
-    sources = collect_sources(force, fetcher or fetch_json)
+                                agy_runner or run_agy, scope) for spec in specs]
+    sources = {} if scope == "accounts" else collect_sources(force, fetcher)
     accounts, personal, error = [], {}, "missing"
     done, _ = wait(jobs, timeout=max(0, deadline - time.monotonic()))
     for i, (job, (identity, _, primary)) in enumerate(zip(jobs, specs)):
@@ -964,6 +1219,12 @@ def fetch_all(force=False, *, fetcher=None, reader=None, claude_fetcher=None, ag
     for account in accounts:
         account["windows"] = [dict(w, secondsUntilReset=max(0, w["resetsAt"] - now))
                               if w["resetsAt"] is not None else w for w in account["windows"]]
+    if before != (CACHE, ACCOUNT_CACHE):
+        save_cache(path)
+    report = {"ok": True, "checkedAt": now, "accountsSource": source, "accounts": accounts, "otherInstances": others,
+              "accountsPending": any(a["status"] == "pending" for a in accounts)}
+    if scope == "accounts":
+        return report
     feed = sources.get("feed")
     if not isinstance(feed, dict) or feed.get("ok") is not True or count(feed.get("schema_version")) != 1:
         feed = {}
@@ -971,27 +1232,27 @@ def fetch_all(force=False, *, fetcher=None, reader=None, claude_fetcher=None, ag
     forecasts = []
     for item in cloud_items(feed.get("forecasts"), now, forecast=True):
         (events if item["phase"] in ("expired", "confirmed") else forecasts).append(item)
-    providers, incidents = {}, []
-    for vendor, name in NAMES.items():
-        status, recent = official(vendor, sources)
-        incidents.extend(recent)
-        providers[vendor] = {"name": name, "status": status, "statusUrl": f"https://{HOSTS[vendor]}/"}
-    forecast = read_forecast(now)
+    providers = {key: {"name": name, "status": "available" if key in sources else "offline"}
+                 for key, name in NAMES.items()}
+    for key in AIHOT:
+        if key in sources:
+            for item in public_items(key, sources[key]):
+                (events if item["phase"] == "confirmed" else forecasts).append(item)
+    forecast = read_forecast(now) if scope == "all" else None
     if forecast:
         forecasts.append({"provider": "openai", "kind": "global_reset", "origin": "file",
                           "resetType": "direct_reset", "phase": "announced", "scopeKnown": False,
                           "estimateBasis": "historical_estimate", "expired": False,
                           "occurredAt": forecast["publishedAt"], "expectedAt": forecast["predictedAt"],
                           "expiresAt": forecast["expiresAt"]})
-    if error:
-        local = {"available": False, "errorCode": error}
+    if error or not personal:
+        local = {"available": False, "errorCode": error or "pending"}
     else:
         local = {"available": True, **personal["rateLimits"], "rateLimitResetCredits": personal["resetCredits"]}
     events.sort(key=event_time, reverse=True)
     forecasts.sort(key=event_time)
-    return {"ok": True, "checkedAt": now, "cloudAvailable": bool(feed), "providers": providers,
-            "accountsSource": source, "accounts": accounts, "otherInstances": others,
-            "events": events, "incidents": sorted(incidents, key=lambda e: e["occurredAt"], reverse=True),
+    return {**report, "cloudAvailable": bool(feed or any(key in sources for key in AIHOT)),
+            "providers": providers, "events": events,
             "stats": statistics(events, now, feed.get("stats")), "calendarDays": calendar_days(events + forecasts),
             "forecasts": forecasts, "dailyForecast": forecasts, "localCodex": local, "forecast": forecast, **personal}
 
@@ -1010,9 +1271,10 @@ def answer(request):
         return {"tools": [TOOL]}
     if method == "tools/call" and params.get("name") == TOOL["name"]:
         args = params.get("arguments", {})
-        if not isinstance(args, dict) or set(args) - {"force"} or type(args.get("force", False)) is not bool:
-            return {"isError": True, "content": [{"type": "text", "text": "Only an optional boolean force is accepted."}]}
-        report = fetch_all(force=args.get("force", False))
+        if (not isinstance(args, dict) or set(args) - {"force", "scope"} or type(args.get("force", False)) is not bool
+                or args.get("scope", "all") not in ("all", "public", "accounts")):
+            return {"isError": True, "content": [{"type": "text", "text": "Invalid refresh options."}]}
+        report = fetch_all(**args)
         return {"content": [{"type": "text", "text": json.dumps(report, ensure_ascii=False, separators=(",", ":"))}],
                 "structuredContent": report, "isError": False}
 

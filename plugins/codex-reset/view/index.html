@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bonus Reset Forecast</title>
+  <title>Reset Forecast</title>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
@@ -11,13 +11,14 @@
 <main>
   <header class="row">
     <div>
-      <h1 id="title">Bonus Reset Forecast</h1>
+      <h1 id="title">Reset Forecast</h1>
       <p id="subtitle"></p>
     </div>
     <div class="line">
+      <span class="meta"><span id="zone"></span> · <span id="status" role="status"></span></span>
       <select id="interval" aria-label="Refresh interval">
         <option value="0">Manual</option>
-        <option value="300" selected>5 min</option>
+        <option value="600" selected>10 min</option>
         <option value="900">15 min</option>
         <option value="1800">30 min</option>
       </select>
@@ -30,7 +31,6 @@
       </button>
     </div>
   </header>
-  <div class="line meta"><span id="zone"></span><span id="status" role="status"></span></div>
   <div class="rail">
     <div id="filters" class="line chips" role="group"></div>
     <div id="account-filters" class="line chips" role="group" hidden></div>
@@ -39,6 +39,10 @@
   <section class="cr-wash">
     <div id="confirmed"></div>
     <div id="forecast"></div>
+    <details id="originals" hidden>
+      <summary id="originals-title"></summary>
+      <div id="hero-posts"></div>
+    </details>
   </section>
   <section class="metrics">
     <h2 id="stats-title"></h2>
@@ -62,39 +66,9 @@
     <aside class="side">
       <div id="day-heading" class="line" aria-live="polite"></div>
       <div id="timeline"></div>
-      <div id="sources"></div>
-      <details id="manage" hidden>
-        <summary id="manage-title"></summary>
-        <div id="unscheduled"></div>
-      </details>
     </aside>
   </section>
-  <details id="watch">
-    <summary id="watch-title"></summary>
-    <div id="incidents"></div>
-  </details>
-  <details id="personal">
-    <summary id="personal-title"></summary>
-    <p id="bonus" hidden></p>
-    <p id="local-note" hidden></p>
-    <div id="usage" hidden>
-      <span class="badge" id="plan" hidden></span>
-      <div class="windows" id="windows"></div>
-      <div class="row detail">
-        <h2 id="credits-title"></h2>
-        <span class="badge" id="available"></span>
-      </div>
-      <div id="credits"></div>
-      <details id="buckets" hidden>
-        <summary id="buckets-title"></summary>
-        <div id="breakdown"></div>
-      </details>
-    </div>
-  </details>
-  <details id="help">
-    <summary id="help-title"></summary>
-    <p id="help-text"></p>
-  </details>
+  <footer id="footer"></footer>
 </main>
 </body>
 </html>
