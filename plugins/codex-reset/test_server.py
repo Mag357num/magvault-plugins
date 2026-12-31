@@ -75,6 +75,8 @@ class ResetTests(unittest.TestCase):
         self.assertEqual(first["accountKey"], hashlib.sha256(b"t3:codex:codex").hexdigest()[:16])
         self.assertEqual(first["subscription"], dict(status="official", startedAt=123, expiresAt=456, planType="prolite"))
         self.assertEqual(first["subscriptionLastChecked"], 150)
+        self.assertTrue(first["primaryAccount"])
+        self.assertNotIn("primaryAccount", second)
         self.assertEqual(first["resetCredits"]["availableCount"], 3)
         self.assertTrue(first["windows"][1]["idle"])
         self.assertEqual(first["windows"][0]["remainingPercent"], 80)
@@ -379,6 +381,37 @@ class ResetTests(unittest.TestCase):
             self.assertNotEqual(reset.find_codex(), str(binary))
             binary.chmod(0o700)
             self.assertEqual(reset.find_codex(), str(binary))
+
+    def test_public_handles_are_exact_and_do_not_exempt_private_content(self):
+        self.assertEqual(reset.FETCH_HOSTS, {reset.FEED_HOST, "status.openai.com", "status.claude.com",
+                                             "status.cloud.google.com"})
+        for handle in ("@thsottiaux", "@ajambrosino", "@_mohansolo", "@claudedevs", "@lydiahallie",
+                       "@AnthropicAI", "@claudeai", "@OpenAIDevs", "@GoogleAI"):
+            notice = dict(provider="google", title_en="Reset", kind="global_reset", status="completed",
+                          occurred_at=99, author_handle=handle, summary_en=f"From {handle}.")
+            row, = reset.cloud_items([notice], 100)
+            self.assertEqual((row["authorHandle"], row["summary"]), (handle, notice["summary_en"]))
+        for private in ("@unknown", "@GoogleAI_x", "@claudeai.fake", "@claudeai-private",
+                        "mail@GoogleAI.com", "a@b.test", "Bearer secret", "token=abc", "sk-abcdefgh",
+                        "/home/example", r"C:\Users\example", "/tmp/name", "guest",
+                        "12345678-1234-1234-1234-123456789012"):
+            with self.subTest(private=private):
+                self.assertEqual(reset.clean("@OpenAIDevs " + private), "")
+        self.assertEqual(reset.clean("@OpenAIDevs " + "x" * 300 + " @private"), "")
+
+    def test_codex_model_buckets_are_in_each_account_once_and_sanitized(self):
+        self.settings({"codex": {"driver": "codex"}, "extra": {"driver": "codex"}})
+        window = {"usedPercent": 20, "resetsAt": 200}
+        data = {"rateLimits": {"primary": window}, "rateLimitsByLimitId": {
+            "codex": {"primary": window, "secondary": window}, "gpt-5": {"primary": window},
+            "private@example.test": {"secondary": window}}}
+        with patch.object(reset, "read_usage", return_value=data):
+            accounts = self.report(reader=lambda: data)["accounts"]
+        self.assertEqual(len(accounts), 2)
+        for account in accounts:
+            self.assertCountEqual([w["id"] for w in account["windows"]],
+                                  ["primary", "secondary", "gpt-5-primary", "bucket-3-secondary"])
+            self.assertNotIn("private", str(account))
 
     def test_bonus_cadence_windows_and_calendar(self):
         now = 1800000000

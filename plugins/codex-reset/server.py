@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, getproxies
 from statistics import median
 
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 CLIENT = {"name": "codex-reset", "version": VERSION}
 TOOL = {
     "name": "codex_rate_limits",
@@ -339,7 +339,7 @@ def fetch_json(url):
     # urllib would automatically attach credentials embedded in a proxy address.
     if "@" in getproxies().get("https", ""):
         raise ValueError("Authenticated proxy unavailable for public reads")
-    request = Request(url, headers={"Accept": "application/json", "User-Agent": "MagVault-Quota/0.4"})
+    request = Request(url, headers={"Accept": "application/json", "User-Agent": "MagVault-Quota/0.5"})
     with build_opener(NoRedirects()).open(request, timeout=TIMEOUT) as response:
         raw = response.read(4 * 1024 * 1024 + 1)
         if len(raw) > 4 * 1024 * 1024:
@@ -702,9 +702,16 @@ def probe_account(spec, force, reader, claude_fetcher, agy_runner):
             main = personal["rateLimits"]
             sub["planType"] = sub["planType"] or main["planType"]
             account.update(credits=main["credits"], resetCredits=personal["resetCredits"])
+            main_id = main["limitId"] or "codex"
+            buckets = personal["rateLimitsByLimitId"]
             for name, kind, label in (("primary", "session", "5h"), ("secondary", "weekly", "7d")):
-                if main[name]:
-                    account["windows"].append(quota_window(name, "codex", kind, label, main[name]))
+                data = main[name] or buckets.get(main_id, {}).get(name)
+                if data:
+                    account["windows"].append(quota_window(name, "codex", kind, label, data))
+                for model, bucket in buckets.items():
+                    if model != main_id and bucket[name]:
+                        account["windows"].append(quota_window(
+                            f"{model}-{name}", "model", kind, model, bucket[name]))
             return account, personal
         if driver == "antigravity":
             name = AGY_TOKEN
@@ -746,9 +753,13 @@ def probe_account(spec, force, reader, claude_fetcher, agy_runner):
 
 # Public notices may include official handles. Reject private contact details,
 # credential formats and local paths before truncation can obscure a match.
+PUBLIC_HANDLE = (r"@(?:thsottiaux|ajambrosino|_mohansolo|claudedevs|lydiahallie|"
+                 r"AnthropicAI|claudeai|OpenAIDevs|GoogleAI)")
 SENSITIVE_TEXT = re.compile(
-    r"(?<![\w.])@(?!(?:thsottiaux|ajambrosino)\b)|[\w.+-]@|/(?:home|Users)/|"
-    r"\b(?:sk-[\w-]{8,}|ya29\.|eyJ[\w-]+\.|Bearer\s+\S+)|"
+    rf"[\w.+-]@|(?!{PUBLIC_HANDLE}(?![\w-]|\.\w))@|"
+    r"[/\\](?:home|Users|root|tmp|private|etc|var|opt)[/\\]|[a-z]:\\|~[/\\]|"
+    r"\b(?:sk-[\w-]{8,}|ya29\.|eyJ[\w-]+\.|Bearer\s+\S+|gh[pousr]_\w+|"
+    r"(?:access[_-]?token|token|api[_-]?key|secret)\s*[:=]\s*\S+)|"
     r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", re.I)
 
 
@@ -818,7 +829,7 @@ def cloud_items(values, now, forecast=False):
             "phase": phase, "expired": phase == "expired",
             "scope": clean(item.get("scope_en"), 240), "scopeZh": clean(item.get("scope_zh"), 240),
             "scopeKnown": item.get("scope_known", 1) in (True, 1),
-            "authorHandle": author if re.fullmatch(r"@[A-Za-z0-9_.-]{1,40}", author) else "",
+            "authorHandle": author if re.fullmatch(PUBLIC_HANDLE, author, re.I) else "",
             "receiptNote": clean(item.get("receipt_note_en"), 800), "receiptNoteZh": clean(item.get("receipt_note_zh"), 800),
             "sourceLabel": clean(item.get("source_label"), 120),
             "sourceUrl": url if allowed(url, LINK_HOSTS) else None,
@@ -944,6 +955,8 @@ def fetch_all(force=False, *, fetcher=None, reader=None, claude_fetcher=None, ag
             account, result = failure(empty_account(identity), "timeout")
         if primary:
             personal, error = result, account.get("errorCode")
+            if identity["accountKey"]:
+                account["primaryAccount"] = True
         if i < visible:
             accounts.append(account)
     now = int(time.time())

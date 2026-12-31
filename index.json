@@ -3,7 +3,7 @@
   "plugins": [
     {
       "name": "codex-reset",
-      "version": "0.4.1",
+      "version": "0.5.0",
       "description": "Track bonus quota resets, reset credits, temporary boosts and outage compensation, plus recurring resets and subscription expiry for local T3 and CLI accounts.",
       "permissions": [],
       "author": {
@@ -123,9 +123,9 @@
       },
       "runtime": "python3",
       "icon": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/plugins/codex-reset/icon.svg",
-      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.4.1.tar.gz",
-      "sha256": "dbf4f8c1d126a45f0f7da8e208764b36fa47391c70e2f92a83eb8d638a5d3beb",
-      "bytes": 42328
+      "archive": "https://raw.githubusercontent.com/Mag357num/magvault-plugins/main/dist/codex-reset-0.5.0.tar.gz",
+      "sha256": "50d92ae4a6dbc1e85673fa8be526fbfea2ad700266071a1d842da9deeaaeda5d",
+      "bytes": 46450
     },
     {
       "name": "gitfourchette-app",

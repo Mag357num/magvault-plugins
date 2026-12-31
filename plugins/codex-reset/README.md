@@ -1,15 +1,15 @@
 # Bonus Reset Forecast
 
-Track upcoming non-natural bonus quota resets, extra reset credits, promotional
-boosts and outage compensation alerts across OpenAI, Anthropic and Google,
-alongside automatic natural reset dates and subscription expiry reminders for
-all signed-in T3 Code / local CLI accounts (Codex, Antigravity and Claude Code).
+Aggregate official bonus quota resets, extra reset credits, promotional boosts
+and outage compensation alerts across Codex (OpenAI), Antigravity (Google) and
+Claude (Anthropic) together with recurring natural resets and subscription
+expiry dates for signed-in T3 Code / local CLI accounts inside one unified
+split-pane reset calendar.
 
-Expired bonus forecasts move to the history timeline and monthly calendar
-instead of reappearing as active alerts. Countdowns run locally in your
-timezone, and missing upstream subscription dates (such as Claude or
-Antigravity) can be annotated locally via plugin view state without uploading
-any data.
+Filter out any provider or individual account directly from the top rail, view
+bilingual source cards and tracked official sources alongside the calendar, and
+add or edit local subscription expiry notes via plugin view state without
+uploading any data.
 
 Automatic checks run every five minutes by default and pause while the page is
 hidden. You can select 15 minutes, 30 minutes or manual refresh instead.

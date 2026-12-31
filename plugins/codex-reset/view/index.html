@@ -30,47 +30,44 @@
       </button>
     </div>
   </header>
-  <p id="status" role="status"></p>
-  <section id="forecast-panel">
-    <div class="row"><h2 id="forecast-title"></h2><small id="zone"></small></div>
+  <div class="line meta"><span id="zone"></span><span id="status" role="status"></span></div>
+  <div class="rail">
+    <div id="filters" class="line chips" role="group"></div>
+    <div id="account-filters" class="line chips" role="group" hidden></div>
+  </div>
+  <p id="state-error" role="status" hidden></p>
+  <section class="cr-wash">
+    <div id="confirmed"></div>
     <div id="forecast"></div>
   </section>
-  <aside id="bonus" hidden></aside>
-  <div class="overview">
-    <section>
-      <h2 id="stats-title"></h2>
-      <div id="stats"></div>
-      <p id="last"></p>
-    </section>
-    <section>
+  <section class="metrics">
+    <h2 id="stats-title"></h2>
+    <div id="stats"></div>
+  </section>
+  <section class="split">
+    <div class="month-pane">
       <div class="row">
         <h2 id="calendar-title"></h2>
-        <button type="button" id="account-dates" hidden></button>
-        <div class="line">
-          <button id="prev" type="button">‹</button>
+        <div class="line nav">
           <b id="month" aria-live="polite"></b>
+          <button id="today" type="button"></button>
+          <button id="prev" type="button">‹</button>
           <button id="next" type="button">›</button>
         </div>
       </div>
+      <p id="month-summary"></p>
       <div id="calendar"></div>
       <div id="legend" class="line"></div>
-      <div id="day-detail" aria-live="polite" hidden></div>
-    </section>
-  </div>
-  <section id="accounts-panel" hidden>
-    <div class="row">
-      <h2 id="accounts-title"></h2>
-      <div class="line" id="account-summary"></div>
     </div>
-    <div class="account-grid" id="accounts"></div>
-    <p id="other-instances" hidden></p>
-    <p id="state-error" role="status" hidden></p>
-  </section>
-  <section>
-    <div class="row"><h2 id="events-title"></h2><button id="date-filter" hidden></button></div>
-    <div id="filters" class="line chips" role="group"></div>
-    <div id="types" class="line chips" role="group"></div>
-    <div id="timeline"></div>
+    <aside class="side">
+      <div id="day-heading" class="line" aria-live="polite"></div>
+      <div id="timeline"></div>
+      <div id="sources"></div>
+      <details id="manage" hidden>
+        <summary id="manage-title"></summary>
+        <div id="unscheduled"></div>
+      </details>
+    </aside>
   </section>
   <details id="watch">
     <summary id="watch-title"></summary>
@@ -78,6 +75,7 @@
   </details>
   <details id="personal">
     <summary id="personal-title"></summary>
+    <p id="bonus" hidden></p>
     <p id="local-note" hidden></p>
     <div id="usage" hidden>
       <span class="badge" id="plan" hidden></span>
@@ -92,6 +90,10 @@
         <div id="breakdown"></div>
       </details>
     </div>
+  </details>
+  <details id="help">
+    <summary id="help-title"></summary>
+    <p id="help-text"></p>
   </details>
 </main>
 </body>

@@ -4,10 +4,9 @@ const $ = id => document.getElementById(id);
 const pending = new Map();
 let sequence = 0, visible = true, busy = false, initialized = false;
 let lastAttempt = 0, timer, parentOrigin;
-const filters = {filters: "all", types: "all"};
-let dashboard = {}, nextChange = Infinity, historyItems = [], upcoming = [], selectedDay = "";
-let month = new Date(Date.now());
-month = new Date(month.getFullYear(), month.getMonth(), 1);
+const excludedProviders = new Set(), excludedAccounts = new Set();
+let dashboard = {}, nextChange = Infinity, selectedDay = "", currentDay = "";
+let scheduleData, editor;
 let locale = "en", creditSummary, creditBalance;
 
 function request(method, params) {
@@ -48,15 +47,20 @@ window.addEventListener("message", event => {
   else call.resolve(msg.result);
 });
 
-const vendors = {openai: "OpenAI", anthropic: "Anthropic", google: "Google"};
+const vendors = {openai: "Codex", google: "Antigravity", anthropic: "Claude"};
+const drivers = {codex: "openai", antigravity: "google", claudeAgent: "anthropic"};
+const sources = {
+  openai: {host: "status.openai.com", people: [
+    ["Tibo", "@thsottiaux"], ["Andrew", "@ajambrosino"], ["OpenAI Developers", "@OpenAIDevs"]]},
+  google: {host: "status.cloud.google.com", people: [["Varun", "@_mohansolo"], ["Google AI", "@GoogleAI"]]},
+  anthropic: {host: "status.claude.com", people: [
+    ["ClaudeDevs", "@claudedevs"], ["Anthropic", "@AnthropicAI"], ["Claude", "@claudeai"]]}
+};
 const types = ["direct_reset", "reset_credit", "promo_boost", "incident_compensation"];
 const strings = {
   "en": {
     title: "Bonus Reset Forecast",
-    t3Accounts: "T3 accounts · Recurring resets and subscription expiry",
-    localAccounts: "Local accounts · Recurring resets and subscription expiry",
-    accountCount: "{n} accounts", singleAccount: "1 account", nextReset: "Next reset", nextExpiry: "Expiry",
-    natural: "Recurring reset", expiry: "Subscription expiry", accountDates: "+ Account dates",
+    natural: "Recurring reset", expiry: "Subscription expiry",
     verified: "Official", trial: "Trial", noteDate: "Local note", edit: "Edit", clear: "Clear",
     addDate: "+ Add expiry date", save: "Save", cancel: "Cancel", invalidDate: "Enter a valid date",
     saveFailed: "Couldn’t save changes. Try again.", daysLeft: "{n} days left", today: "Expires today",
@@ -64,32 +68,32 @@ const strings = {
     idle: "Full · Starts on first use", session: "5h session", weekly: "7-day cycle", week: "7d",
     unauthenticated: "Sign-in required", unsupported: "Usage not supported", error: "Usage unavailable",
     others: "Other enabled instances (metered or no recurring reset) · ",
-    subtitle: "Bonus resets / Reset credits / Temporary boosts / Outage compensation",
-    forecast: "Upcoming and active bonus resets",
-    events: "Bonus reset history",
-    stats: "Confirmed in the last 90 days",
-    calendar: "Reset calendar",
+    subtitle: "Official announcements and account dates in one calendar",
+    confirmed: "Confirmed reset", announced: "Reset forecast", noConfirmed: "No confirmed resets yet",
+    stats: "Last 90 days", automatic: "Automatic resets", issued: "Reset credits issued",
+    median: "Median reset interval", last: "Last automatic reset", times: "{n}", entries: "{n}",
+    calendar: "Reset calendar", dayToday: "Today", empty: "No records for this day", latest: "Latest confirmed reset",
+    nearest: "Next recurring reset", accounts: "Accounts", manage: "Account notes & missing dates",
+    original: "Chinese summary", post: "View post", onX: "View on X ↗", sources: "Sources & status",
+    operational: "Operational", degraded: "Degraded", outage: "Outage", offline: "Unavailable",
+    shortReset: "Reset", shortCredit: "Credit", shortForecast: "Forecast", shortNatural: "Recurring", shortExpiry: "Expiry",
+    help: "How to read this calendar", explanation: "Automatic bonus resets restore quota. Reset credits can be used separately. Only confirmed public events count toward the metrics. Recurring windows and expiry dates belong to individual accounts. Official dates take priority over local notes.",
     prev: "Previous month",
     next: "Next month",
     watch: "Quota and capacity incidents",
     personal: "Local Codex usage and reset credits",
     none: "No new official bonus reset forecast",
-    official: "Official announcements",
-    noHistory: "No matching bonus resets",
     noIncidents: "No related incidents reported",
     local: "Local estimate",
     source: "View source ↗",
     openFailed: "Couldn’t open · Retry",
     all: "All",
-    direct_reset: "Automatic reset",
     auto: "Automatic reset",
     reset_credit: "Reset credit",
     cards: "Reset credits",
     promo_boost: "Temporary boost",
     incident_compensation: "Outage compensation",
-    announced: "Announced",
     rolling_out: "Rolling out",
-    confirmed: "Delivery confirmed",
     official_exact: "Official time",
     official_window: "Official window",
     historical_estimate: "Historical estimate",
@@ -97,11 +101,6 @@ const strings = {
     starts: "Starts in",
     ends: "Window ends in",
     provider: "Provider",
-    type: "Reset type",
-    recent: "Total confirmed",
-    automatic: "Automatic bonus resets",
-    median: "Median interval",
-    since: "Since last reset",
     bonus: "Local Codex account · {n} reset credits available",
     missing: "No local usage data",
     localError: "Local usage unavailable",
@@ -117,9 +116,7 @@ const strings = {
   },
   "zh-CN": {
     title: "额外重置预告",
-    t3Accounts: "T3 已登录账号 · 自然重置与订阅到期", localAccounts: "本机账号 · 自然重置与订阅到期",
-    accountCount: "{n} 个账号", nextReset: "最近重置", nextExpiry: "最近到期",
-    natural: "自然重置", expiry: "订阅到期", accountDates: "+ 账号日程",
+    natural: "自然重置", expiry: "订阅到期",
     verified: "官方", trial: "试用", noteDate: "本机备注", edit: "修改", clear: "清除",
     addDate: "+ 补录到期日", save: "保存", cancel: "取消", invalidDate: "请输入有效日期",
     saveFailed: "保存失败，请重试。", daysLeft: "剩 {n} 天", today: "今日到期", daysPast: "已过期 {n} 天",
@@ -127,32 +124,32 @@ const strings = {
     idle: "满额 · 待使用触发", session: "5h 短期", weekly: "7天 周期", week: "7天",
     unauthenticated: "需要登录", unsupported: "暂不支持用量查询", error: "用量暂不可用",
     others: "其他已启用实例（按量/无周期重置）：",
-    subtitle: "非自然额外重置 / 重置卡 / 限时加赠 / 故障补偿",
-    forecast: "未来与进行中的额外重置预告",
-    events: "历史非自然重置时间线",
-    stats: "近 90 天非自然重置统计",
-    calendar: "月度重置日历",
+    subtitle: "汇总官方额外重置、账号自然重置和订阅到期日",
+    confirmed: "已确认重置", announced: "重置预告", noConfirmed: "暂无已确认记录",
+    stats: "近 90 天", automatic: "自动重置", issued: "发放重置卡", median: "自动重置间隔中位数",
+    last: "上次自动重置", times: "{n} 次", entries: "{n} 项",
+    calendar: "重置日历", dayToday: "今天", empty: "这一天没有记录", latest: "上次确认重置",
+    nearest: "最近自然重置", accounts: "账号", manage: "补录到期日与账号状态",
+    original: "英文原文", post: "查看原帖", onX: "在 X 查看 ↗", sources: "信源与状态",
+    operational: "正常", degraded: "部分异常", outage: "故障", offline: "状态未知",
+    shortReset: "重置", shortCredit: "重置卡", shortForecast: "预告", shortNatural: "自然重置", shortExpiry: "订阅到期",
+    help: "怎样看重置记录？", explanation: "自动重置会直接恢复额度，重置卡可另行使用。近 90 天只统计已确认的官方记录。自然重置按账号和额度周期显示，订阅到期日优先采用官方日期，缺失时可在日历旁补录。",
     prev: "上个月",
     next: "下个月",
     watch: "上游限额与容量故障观察",
     personal: "本机 Codex 常规额度与重置卡（辅助）",
     none: "当前暂无新的官方额外重置预告",
-    official: "官方公告",
-    noHistory: "暂无符合条件的额外重置记录",
     noIncidents: "暂无相关故障记录",
     local: "本地推算",
     source: "查看原帖 ↗",
     openFailed: "打开失败，重试",
     all: "全部",
-    direct_reset: "全员自动重置",
     auto: "自动重置",
     reset_credit: "额外重置卡",
     cards: "重置卡",
     promo_boost: "限时加赠",
     incident_compensation: "故障补偿",
-    announced: "预告中",
     rolling_out: "发放中",
-    confirmed: "已确认到账",
     official_exact: "官方精确",
     official_window: "官方区间",
     historical_estimate: "历史推算",
@@ -160,11 +157,6 @@ const strings = {
     starts: "距开始",
     ends: "距区间结束",
     provider: "服务商",
-    type: "重置类型",
-    recent: "近 90 天总计",
-    automatic: "自动额外重置",
-    median: "历史间隔中位数",
-    since: "距上次",
     bonus: "本机 Codex 账号检测到 {n} 张可用额外重置卡",
     missing: "暂无本机用量数据",
     localError: "本机用量暂不可用",
@@ -180,9 +172,7 @@ const strings = {
   },
   "zh-TW": {
     title: "額外重設預告",
-    t3Accounts: "T3 已登入帳號 · 例行重設與訂閱到期", localAccounts: "本機帳號 · 例行重設與訂閱到期",
-    accountCount: "{n} 個帳號", nextReset: "最近重設", nextExpiry: "最近到期",
-    natural: "例行重設", expiry: "訂閱到期", accountDates: "+ 帳號行程",
+    natural: "例行重設", expiry: "訂閱到期",
     verified: "官方", trial: "試用", noteDate: "本機備註", edit: "修改", clear: "清除",
     addDate: "+ 補登到期日", save: "儲存", cancel: "取消", invalidDate: "請輸入有效日期",
     saveFailed: "儲存失敗，請再試一次。", daysLeft: "剩 {n} 天", today: "今日到期", daysPast: "已過期 {n} 天",
@@ -190,32 +180,32 @@ const strings = {
     idle: "滿額 · 使用後開始計時", session: "5h 短期", weekly: "7天 週期", week: "7天",
     unauthenticated: "需要登入", unsupported: "暫不支援用量查詢", error: "用量暫時無法取得",
     others: "其他已啟用執行個體（按量/無週期重設）：",
-    subtitle: "非例行額外重設 / 重設卡 / 限時加贈 / 故障補償",
-    forecast: "即將開始與進行中的額外重設預告",
-    events: "額外重設時間軸",
-    stats: "近 90 天額外重設統計",
-    calendar: "每月重設日曆",
+    subtitle: "彙整官方額外重設、帳號例行重設和訂閱到期日",
+    confirmed: "已確認重設", announced: "重設預告", noConfirmed: "暫無已確認紀錄",
+    stats: "近 90 天", automatic: "自動重設", issued: "發放重設卡", median: "自動重設間隔中位數",
+    last: "上次自動重設", times: "{n} 次", entries: "{n} 項",
+    calendar: "重設日曆", dayToday: "今天", empty: "這天沒有紀錄", latest: "上次確認重設",
+    nearest: "最近例行重設", accounts: "帳號", manage: "補登到期日與帳號狀態",
+    original: "英文原文", post: "查看原文", onX: "在 X 查看 ↗", sources: "來源與狀態",
+    operational: "正常", degraded: "部分異常", outage: "故障", offline: "狀態未知",
+    shortReset: "重設", shortCredit: "重設卡", shortForecast: "預告", shortNatural: "例行重設", shortExpiry: "訂閱到期",
+    help: "如何閱讀重設紀錄？", explanation: "自動重設會直接恢復額度，重設卡可另行使用。近 90 天只統計已確認的官方紀錄。例行重設依帳號和額度週期顯示，訂閱到期日優先採用官方日期，缺少時可在日曆旁補登。",
     prev: "上個月",
     next: "下個月",
     watch: "上游限額與容量異常觀察",
     personal: "本機 Codex 一般額度與重設卡（輔助）",
     none: "目前沒有新的官方額外重設預告",
-    official: "官方公告",
-    noHistory: "沒有符合條件的額外重設紀錄",
     noIncidents: "暫無相關異常紀錄",
     local: "本機推估",
     source: "查看原文 ↗",
     openFailed: "開啟失敗，重試",
     all: "全部",
-    direct_reset: "全員自動重設",
     auto: "自動重設",
     reset_credit: "額外重設卡",
     cards: "重設卡",
     promo_boost: "限時加贈",
     incident_compensation: "故障補償",
-    announced: "已預告",
     rolling_out: "發放中",
-    confirmed: "已確認入帳",
     official_exact: "官方精確",
     official_window: "官方區間",
     historical_estimate: "歷史推估",
@@ -223,11 +213,6 @@ const strings = {
     starts: "距開始",
     ends: "距區間結束",
     provider: "服務商",
-    type: "重設類型",
-    recent: "近 90 天總計",
-    automatic: "自動額外重設",
-    median: "歷史間隔中位數",
-    since: "距上次",
     bonus: "本機 Codex 帳號偵測到 {n} 張可用額外重設卡",
     missing: "暫無本機用量資料",
     localError: "本機用量暫時無法使用",
@@ -256,27 +241,14 @@ function localize(lang) {
   $("refresh-label").textContent = t.refresh;
   $("credits-title").textContent = t.credits;
   $("buckets-title").textContent = t.limits;
-  $("forecast-title").textContent = t.forecast;
-  $("events-title").textContent = t.events;
-  $("personal-title").textContent = t.personal;
-  $("subtitle").textContent = Object.values(vendors).join(" · ") + "  ·  " + t.subtitle;
+  $("subtitle").textContent = t.subtitle;
   $("zone").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  for (const key of ["watch", "stats", "calendar"]) $(key + "-title").textContent = t[key];
+  for (const key of ["personal", "watch", "stats", "calendar", "manage", "help"]) $(key + "-title").textContent = t[key];
   for (const key of ["prev", "next"]) $(key).setAttribute("aria-label", t[key]);
-  const short = {direct_reset: t.auto, reset_credit: t.cards};
-  for (const group of ["filters", "types"]) {
-    const box = $(group);
-    box.setAttribute("aria-label", group === "filters" ? t.provider : t.type);
-    box.replaceChildren();
-    for (const key of ["all", ...(group === "filters" ? Object.keys(vendors) : types)]) {
-      const chip = add(box, "button", vendors[key] || short[key] || t[key]);
-      chip.dataset.filter = key;
-      chip.addEventListener("click", () => {
-        filters[group] = key;
-        timeline();
-      });
-    }
-  }
+  $("today").textContent = t.dayToday;
+  $("filters").setAttribute("aria-label", t.provider);
+  $("account-filters").setAttribute("aria-label", t.accounts);
+  $("help-text").textContent = t.explanation;
 }
 
 function add(parent, tag, text = "", className = "") {
@@ -302,8 +274,7 @@ function duration(minutes, fallback) {
 
 function tick() {
   const now = Math.floor(Date.now() / 1000);
-  if (now >= nextAccountChange) showAccounts();
-  if (now >= nextChange) showPublic(now);
+  if (now >= nextChange) updateCalendar(now);
   for (const el of document.querySelectorAll("[data-reset]")) {
     const left = Number(el.dataset.reset) - now;
     if (left <= 0) {
@@ -416,73 +387,12 @@ function localized(item, key) {
   return locale !== "en" && item[key + "Zh"] || item[key] || "";
 }
 
-function itemTime(item) {
-  return item.phase === "confirmed" ? item.occurredAt : item.windowStartAt || item.expectedAt || item.occurredAt;
-}
-
 function dateKey(date) {
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("-");
+  return [String(date.getFullYear()).padStart(4, "0"), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("-");
 }
 
-function itemDay(item) {
-  return dateKey(new Date(itemTime(item) * 1000));
-}
-
-function showItem(box, item, now) {
-  const card = add(box, "article", "", now ? "hero" : "entry");
-  const head = add(card, "div", "", "row");
-  const tags = add(head, "div", "", "line");
-  add(tags, "b", vendors[item.provider]);
-  const scope = localized(item, "scope");
-  const label = item.resetType === "direct_reset" && (!scope || !item.scopeKnown) ? t.auto : t[item.resetType];
-  add(tags, "span", label, "badge " + item.resetType);
-  add(tags, "span", t[item.phase], "badge " + item.phase);
-  const start = item.windowStartAt || item.expectedAt;
-  if (now) {
-    const clock = add(head, "strong", "", "countdown");
-    clock.dataset.reset = start > now ? start : item.windowEndAt;
-    clock.dataset.prefix = start > now ? t.starts : t.ends;
-  }
-  add(card, "h3", item.origin === "file" ? t.local : localized(item, "title"));
-  const meta = add(card, "div", "", "line");
-  let when = timestamp(start || item.occurredAt);
-  if (item.windowEndAt && item.windowEndAt !== start) when += " – " + timestamp(item.windowEndAt);
-  add(meta, "span", when);
-  if (start && t[item.estimateBasis]) add(meta, "small", t[item.estimateBasis], "basis");
-  add(meta, "small", item.scopeKnown && scope ? scope : t.scopeUnknown);
-  const summary = localized(item, "summary");
-  if (summary) add(card, "p", summary);
-  const note = localized(item, "receiptNote");
-  if (note) add(card, "p", note, "note");
-  const byline = add(card, "div", "", "line byline");
-  const author = item.authorHandle;
-  const name = item.sourceLabel || (author === "@thsottiaux" ? "Tibo" : "");
-  if (author || name) add(byline, "small", name && author && author !== name ? name + " (" + author + ")" : author || name);
-  openSource(byline, item.sourceUrl);
-}
-
-function timeline() {
-  const box = $("timeline");
-  box.replaceChildren();
-  for (const group of Object.keys(filters)) {
-    for (const chip of $(group).children) chip.setAttribute("aria-pressed", String(chip.dataset.filter === filters[group]));
-  }
-  $("date-filter").hidden = !selectedDay;
-  $("date-filter").textContent = selectedDay + " ×";
-  const items = selectedDay ? [...upcoming, ...historyItems] : historyItems;
-  for (const item of items) {
-    if (selectedDay && selectedDay !== itemDay(item)) continue;
-    if (filters.filters !== "all" && filters.filters !== item.provider) continue;
-    if (filters.types !== "all" && filters.types !== item.resetType) continue;
-    showItem(box, item);
-  }
-  if (!box.children.length) add(box, "p", t.noHistory, "empty");
-}
-
-const providers = {codex: "OpenAI Codex", antigravity: "Google Antigravity", claudeAgent: "Anthropic Claude"};
 const accountKey = key => typeof key === "string" && /^[a-f0-9]{16}$/.test(key);
 const manualExpiry = Object.create(null);
-let showAccountDates = true, accountDays = new Map(), nextAccountChange = Infinity;
 const pad = n => String(n).padStart(2, "0");
 const localDay = seconds => dateKey(new Date(seconds * 1000));
 
@@ -499,7 +409,8 @@ function validDate(value) {
 
 function savePreferences() {
   if (!initialized) return;
-  const state = {interval: Number($("interval").value), showAccountDates, manualExpiry: {...manualExpiry}};
+  const state = {interval: Number($("interval").value), excludedProviders: [...excludedProviders],
+    excludedAccounts: [...excludedAccounts], manualExpiry: {...manualExpiry}};
   $("state-error").hidden = true;
   request("ui/setState", {state}).catch(() => {
     $("state-error").textContent = t.saveFailed;
@@ -531,8 +442,9 @@ function showExpiry(row, account, info) {
     if (value) manualExpiry[key] = value;
     else delete manualExpiry[key];
     savePreferences();
-    showAccounts();
-    calendar();
+    editor = null;
+    if (value) selectedDay = value;
+    updateCalendar();
     tick();
   }
   row.replaceChildren();
@@ -545,11 +457,14 @@ function showExpiry(row, account, info) {
       t.created.replace("{date}", localDay(sub.startedAt)) : t.noExpiry);
   }
   if (info?.official || !accountKey(key)) return;
-  action(row, info ? t.edit : t.addDate, () => {
+  function editDate() {
     row.replaceChildren();
     const input = add(row, "input");
     input.type = "date";
-    input.value = info?.date || "";
+    input.min = "0001-01-01";
+    input.max = "9999-12-31";
+    input.value = editor.value;
+    input.addEventListener("input", () => { editor.value = input.value; });
     input.setAttribute("aria-label", account.label + " · " + t.expiry);
     action(row, t.save, () => {
       if (validDate(input.value)) return change(input.value);
@@ -557,15 +472,23 @@ function showExpiry(row, account, info) {
       input.setAttribute("aria-invalid", "true");
       input.focus?.();
     }, "save");
-    action(row, t.cancel, () => showExpiry(row, account, info));
+    action(row, t.cancel, () => { editor = null; showExpiry(row, account, info); });
     const error = add(row, "small", t.invalidDate, "invalid-date");
     error.hidden = true;
     input.focus?.();
+  }
+  if (editor?.key === key) return editDate();
+  action(row, info ? t.edit : t.addDate, () => {
+    editor = {key, value: info?.date || ""};
+    renderDay();
+    renderDrawer();
+    tick();
   });
   if (info) action(row, t.clear, () => change(""));
 }
 
 function windowName(w) {
+  if (w.group === "model") return w.label + " · " + duration(w.windowDurationMins, w.kind === "weekly" ? t.week : "5h");
   if (["3p", "gemini"].includes(w.group)) {
     const group = w.group === "3p" ? "Claude/GPT" : "Gemini";
     return group + " " + (w.kind === "weekly" ? t.week : w.kind === "session" ? "5h" : w.label);
@@ -574,208 +497,404 @@ function windowName(w) {
   return w.kind === "weekly" ? t.weekly : w.kind === "session" ? t.session : w.label;
 }
 
-function showAccountWindow(card, w, label) {
-  const box = add(card, "div", "", "account-window detail" + (w.remainingPercent <= 15 ? " low" : ""));
-  const heading = add(box, "div", "", "row");
-  add(heading, "b", label);
-  add(heading, "b", w.remainingPercent + "% " + t.remaining);
-  const bar = add(box, "progress");
-  bar.max = 100;
-  bar.value = w.remainingPercent;
-  bar.setAttribute("aria-label", label + " · " + t.remaining);
-  if (w.idle || (w.resetsAt == null && w.remainingPercent === 100)) {
-    add(box, "small", t.idle);
-  } else if (w.resetsAt != null) {
-    const row = add(box, "div", "", "row");
-    add(row, "small", shortTime(w.resetsAt));
-    add(row, "small", "", "countdown").dataset.reset = w.resetsAt;
-  } else add(box, "small", t.noTime);
+const enabled = key => Object.hasOwn(vendors, key) && !excludedProviders.has(key);
+const byTime = (a, b) => a.at - b.at;
+const dayDate = key => new Date(key + "T12:00:00");
+const shortDay = date => date.toLocaleDateString(locale, {month: "short", day: "numeric"});
+const providerFor = account => drivers[account.driver];
+
+function filterButton(box, label, key, provider, excluded) {
+  const all = key === "all";
+  const button = add(box, "button", label, "chip " + provider);
+  button.dataset.filter = key;
+  button.setAttribute("aria-pressed", String(all ? !excluded.size : !excluded.has(key)));
+  button.addEventListener("click", () => {
+    if (all) excluded.clear();
+    else if (!excluded.delete(key)) excluded.add(key);
+    editor = null;
+    savePreferences();
+    updateCalendar();
+    tick();
+    Array.from(box.children).find(node => node.dataset.filter === key)?.focus?.();
+  });
+  return button;
 }
 
-function showAccounts() {
-  const accounts = dashboard.accounts || [], other = dashboard.otherInstances || [];
-  const grid = $("accounts"), summary = $("account-summary");
-  grid.replaceChildren();
-  summary.replaceChildren();
-  accountDays = new Map();
-  $("accounts-panel").hidden = !accounts.length && !other.length;
-  $("accounts-title").textContent = dashboard.accountsSource === "t3" ? t.t3Accounts : t.localAccounts;
-  $("other-instances").hidden = !other.length;
-  $("other-instances").textContent = other.length ? t.others + other.map(a => a.label).join(" · ") : "";
-  const now = Math.floor(Date.now() / 1000), today = localDay(now);
-  const tomorrow = new Date(Date.now());
-  tomorrow.setHours(24, 0, 0, 0);
-  nextAccountChange = tomorrow.getTime() / 1000;
-  let nearest = Infinity, expiry;
-  function mark(day, type, text) {
-    if (!accountDays.has(day)) accountDays.set(day, []);
-    accountDays.get(day).push({type, text});
+function renderFilters(accounts) {
+  const providers = $("filters"), group = $("account-filters");
+  providers.replaceChildren();
+  group.replaceChildren();
+  filterButton(providers, t.all, "all", "all", excludedProviders);
+  for (const [key, name] of Object.entries(vendors)) filterButton(providers, name, key, key, excludedProviders);
+  group.hidden = !accounts.length;
+  group.dataset.label = t.accounts;
+  for (const account of accounts) {
+    const provider = providerFor(account);
+    const chip = filterButton(group, account.label, account.accountKey, provider, excludedAccounts);
+    chip.disabled = !enabled(provider);
+    chip.title = vendors[provider] + " · " + account.label;
+    chip.setAttribute("aria-label", chip.title);
+  }
+}
+
+// Only dated events enter this list. Keep all-day notes in local calendar time.
+function collectEvents(accounts, now) {
+  const entries = [];
+  for (const item of [...dashboard.events || [], ...dashboard.forecasts || dashboard.dailyForecast || []]) {
+    if (!enabled(item.provider) || !types.includes(item.resetType) || item.kind === "scheduled_reset") continue;
+    const confirmed = item.phase === "confirmed" || item.status === "completed";
+    const start = item.windowStartAt ?? item.expectedAt;
+    const at = confirmed ? item.occurredAt : start ?? item.occurredAt;
+    if (!Number.isFinite(at)) continue;
+    const end = Math.min(item.expiresAt ?? Infinity, item.windowEndAt ?? start ?? Infinity);
+    const expired = !confirmed && (item.expired || item.phase === "expired" || end <= now);
+    const estimate = item.origin === "file" || item.estimateBasis === "historical_estimate";
+    if (expired && item.origin === "file") continue;
+    const upcoming = !confirmed && !expired && Number.isFinite(start) && ["announced", "rolling_out"].includes(item.phase);
+    if (upcoming) nextChange = Math.min(nextChange, start > now ? start : end, end);
+    if (confirmed && at > now) nextChange = Math.min(nextChange, at);
+    const kind = expired ? "expired" : !confirmed || estimate || at > now ? "announced" :
+      item.resetType === "direct_reset" ? "confirmed" : item.resetType;
+    entries.push({at, day: localDay(at), provider: item.provider, kind, item, start, end,
+      estimate, upcoming, confirmed: confirmed && !estimate && at <= now});
   }
   for (const account of accounts) {
-    const card = add(grid, "article", "", "account-card");
-    const head = add(card, "div", "", "line");
-    add(head, "span", providers[account.driver], "badge provider");
-    add(head, "h3", account.label);
-    const plan = account.subscription?.planType || account.planType;
-    if (plan && plan !== "unknown") {
-      const title = {prolite: "Pro Lite", promax: "Pro Max", self_serve_business_prolite: "Business Pro Lite"}[plan];
-      add(head, "span", title || plan.replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()), "badge plan");
-    }
-    if (["unauthenticated", "unsupported", "error"].includes(account.status)) {
-      add(head, "span", t[account.status], "badge soon");
-    }
-    const count = account.resetCredits?.availableCount;
-    if (count > 0 && !account.resetCredits.stale) add(head, "span", t.cards + " × " + count, "badge reset_credit");
-    const info = expiryInfo(account, today);
-    showExpiry(add(card, "div", "", "line expiry-row"), account, info);
+    const provider = providerFor(account);
+    const info = expiryInfo(account, currentDay);
     if (info) {
-      if (!expiry || info.date < expiry.date) expiry = info;
-      mark(info.date, "expiry", account.label + " · " + t.expiry + " · " + info.tag);
+      const at = info.official ? account.subscription.expiresAt : dayDate(info.date).setHours(0, 0, 0, 0) / 1000;
+      entries.push({at, day: info.date, kind: "expiry", provider, account, info});
     }
     for (const w of account.windows || []) {
-      const label = windowName(w);
-      showAccountWindow(card, w, label);
-      if (w.resetsAt != null && !w.idle) {
-        if (w.resetsAt > now) nearest = Math.min(nearest, w.resetsAt);
-        mark(localDay(w.resetsAt), "natural", account.label + " · " + label + " · " + t.natural + " " + shortTime(w.resetsAt).slice(-5));
-      }
+      if (w.idle || !Number.isFinite(w.resetsAt)) continue;
+      const at = w.resetsAt;
+      if (at > now) nextChange = Math.min(nextChange, at);
+      entries.push({at, day: localDay(at), kind: "natural", provider, account, w});
+    }
+    for (const credit of account.resetCredits?.credits || []) {
+      if (credit.status === "available" && credit.expiresAt > now) nextChange = Math.min(nextChange, credit.expiresAt);
     }
   }
-  add(summary, "span", accounts.length === 1 && t.singleAccount || t.accountCount.replace("{n}", accounts.length), "badge");
-  if (Number.isFinite(nearest)) {
-    nextAccountChange = Math.min(nextAccountChange, nearest);
-    add(summary, "span", t.nextReset + " " + shortTime(nearest), "badge natural");
-  }
-  if (expiry) add(summary, "span", t.nextExpiry + " " + expiry.date + " · " + expiry.relative, "badge " + expiry.urgency);
+  return entries.sort(byTime);
 }
 
-function dayDetail() {
-  const strip = $("day-detail");
-  strip.replaceChildren();
-  const entries = showAccountDates && accountDays.get(selectedDay);
-  strip.hidden = !entries?.length;
-  for (const entry of entries || []) add(strip, "div", entry.text, "key " + entry.type);
+function updateCalendar(now = Math.floor(Date.now() / 1000)) {
+  if (!selectedDay || selectedDay === currentDay) selectedDay = localDay(now);
+  currentDay = localDay(now);
+  const tomorrow = new Date(now * 1000);
+  nextChange = tomorrow.setHours(24, 0, 0, 0) / 1000;
+  const all = (dashboard.accounts || []).filter(a => accountKey(a.accountKey) && Object.hasOwn(drivers, a.driver));
+  renderFilters(all);
+  const accounts = all.filter(a => enabled(providerFor(a)) && !excludedAccounts.has(a.accountKey));
+  const entries = collectEvents(accounts, now);
+  const confirmed = entries.filter(e => e.confirmed);
+  const byDay = new Map();
+  for (const entry of entries) {
+    if (!byDay.has(entry.day)) byDay.set(entry.day, []);
+    byDay.get(entry.day).push(entry);
+  }
+  scheduleData = {now, accounts, entries, byDay, latest: confirmed.at(-1),
+    nearest: entries.find(e => e.w && e.at > now),
+    forecast: entries.find(e => e.upcoming && !e.estimate)};
+  renderSummary($("confirmed"), "confirmed", scheduleData.latest);
+  renderSummary($("forecast"), "announced", scheduleData.forecast);
+  renderStats(confirmed, now);
+  renderMonth();
+  renderDay();
+  renderSources();
+  renderDrawer();
+  renderIncidents();
+  const primary = all.find(a => a.primaryAccount && a.driver === "codex");
+  $("personal").hidden = !enabled("openai") || excludedAccounts.has(primary?.accountKey);
+  $("windows").hidden = Boolean(primary);
 }
 
-$("account-dates").addEventListener("click", () => {
-  showAccountDates = !showAccountDates;
-  savePreferences();
-  calendar();
-});
-
-function calendar() {
-  const box = $("calendar");
-  box.replaceChildren();
-  const year = month.getFullYear(), index = month.getMonth();
-  $("month").textContent = month.toLocaleDateString(locale, {year: "numeric", month: "long"});
-  const toggle = $("account-dates");
-  toggle.hidden = !dashboard.accounts?.length;
-  toggle.textContent = t.accountDates;
-  toggle.setAttribute("aria-pressed", String(showAccountDates));
-  const overlay = showAccountDates && !toggle.hidden;
-  const short = {direct_reset: t.auto, reset_credit: t.cards};
-  $("legend").replaceChildren();
-  for (const type of overlay ? [...types, "natural", "expiry"] : types) {
-    add($("legend"), "small", short[type] || t[type], "key " + type);
-  }
-  dayDetail();
-  const marks = new Map();
-  if (overlay) {
-    for (const [day, entries] of accountDays) marks.set(day, new Set(entries.map(e => e.type)));
-  }
-  for (const item of [...upcoming, ...historyItems]) {
-    const key = itemDay(item);
-    if (!marks.has(key)) marks.set(key, new Set());
-    marks.get(key).add(item.resetType);
-  }
-  for (let i = 0; i < 7; i++) {
-    const weekday = new Date(2024, 0, 1 + i);
-    add(box, "small", weekday.toLocaleDateString(locale, {weekday: "short"}));
-  }
-  for (let i = 0; i < (month.getDay() + 6) % 7; i++) add(box, "span");
-  const today = dateKey(new Date(Date.now()));
-  for (let d = 1; d <= new Date(year, index + 1, 0).getDate(); d++) {
-    const key = dateKey(new Date(year, index, d));
-    const button = add(box, "button", String(d));
-    button.dataset.day = key;
-    if (key === today) button.setAttribute("aria-current", "date");
-    button.setAttribute("aria-pressed", String(key === selectedDay));
-    const dots = add(button, "span", "", "dots");
-    const kinds = [...(marks.get(key) || [])];
-    for (const type of kinds) add(dots, "i", "", type);
-    button.setAttribute("aria-label", [key, ...kinds.map(type => t[type])].join(" · "));
-    button.addEventListener("click", () => {
-      selectedDay = selectedDay === key ? "" : key;
-      for (const node of box.children) {
-        if (node.dataset.day) node.setAttribute("aria-pressed", String(node.dataset.day === selectedDay));
-      }
-      dayDetail();
-      timeline();
-    });
-  }
+function selectDay(day) {
+  if (!validDate(day)) return;
+  editor = null;
+  selectedDay = day;
+  renderMonth();
+  renderDay();
+  renderDrawer();
+  $("timeline").scrollTop = 0;
+  tick();
 }
 
-for (const [id, step] of [["prev", -1], ["next", 1], ["date-filter", 0]]) {
+for (const [id, step] of [["prev", -1], ["next", 1], ["today", 0]]) {
   $(id).addEventListener("click", () => {
-    selectedDay = "";
-    month = new Date(month.getFullYear(), month.getMonth() + step, 1);
-    calendar();
-    timeline();
+    if (!scheduleData) return;
+    const date = dayDate(selectedDay);
+    date.setMonth(date.getMonth() + step, 1);
+    selectDay(step ? dateKey(date) : currentDay);
   });
 }
 
-function showStats() {
-  const stats = dashboard.stats || {};
+function quote(parent, item) {
+  const handle = item.authorHandle;
+  const people = sources[item.provider].people;
+  const name = people.find(([, id]) => id.toLowerCase() === handle?.toLowerCase())?.[0] ||
+    (item.sourceLabel !== handle && item.sourceLabel) || vendors[item.provider];
+  const box = add(parent, "div", "", "quote");
+  const author = add(box, "div", "", "line");
+  add(author, "b", name);
+  if (handle) add(author, "small", handle);
+  const summary = localized(item, "summary") || item.summaryZh;
+  if (summary) add(box, "p", summary);
+  if (item.summary && item.summaryZh && item.summary !== item.summaryZh) {
+    const details = add(box, "details");
+    add(details, "summary", t.original);
+    add(details, "p", locale === "en" ? item.summaryZh : item.summary);
+  }
+  const footer = add(box, "div", "", "row");
+  add(footer, "small", timestamp(item.occurredAt));
+  openSource(footer, item.sourceUrl, /^https:\/\/(x|twitter)\.com\//.test(item.sourceUrl) ? t.onX : t.source);
+}
+
+function timeWindow(entry) {
+  let when = timestamp(entry.start ?? entry.at);
+  const end = entry.item.windowEndAt;
+  if (end && entry.start !== end) when += " – " + timestamp(end);
+  return when;
+}
+
+function countdown(parent, entry) {
+  const clock = add(parent, "strong", "", "countdown");
+  const waiting = entry.start > scheduleData.now;
+  clock.dataset.reset = waiting ? entry.start : entry.end;
+  clock.dataset.prefix = waiting ? t.starts : t.ends;
+}
+
+function renderSummary(box, kind, entry) {
+  box.replaceChildren();
+  const heading = add(box, "h2", t[kind], "signal " + kind + (kind === "announced" && entry ? " cr-dot-live" : ""));
+  if (!entry) {
+    add(box, "strong", dashboard.cloudAvailable === false ? t.offlineFeed :
+      kind === "confirmed" ? t.noConfirmed : t.none, "headline");
+    const next = scheduleData.nearest;
+    if (kind === "announced" && next) {
+      action(box, t.nearest + " · " + next.account.label + " · " + shortTime(next.at), () => selectDay(next.day), "footnote");
+    }
+    return;
+  }
+  const {item, provider, day} = entry;
+  add(heading, "span", vendors[provider], "badge " + provider);
+  if (item.resetType !== "direct_reset") add(heading, "span", t[item.resetType], "badge " + item.resetType);
+  action(box, shortDay(dayDate(day)) + " · " + localized(item, "title"), () => selectDay(day), "headline");
+  if (entry.upcoming) {
+    add(box, "p", timeWindow(entry));
+    countdown(box, entry);
+  }
+  const note = localized(item, "receiptNote");
+  if (note) add(box, "p", note, "note");
+  if (item.sourceUrl || item.summary || item.summaryZh) {
+    const post = add(box, "details");
+    add(post, "summary", t.post);
+    quote(post, item);
+  }
+}
+
+function renderStats(confirmed, now) {
+  const recent = confirmed.filter(e => e.at >= now - 90 * 86400);
+  const automatic = recent.filter(e => e.item.resetType === "direct_reset");
+  const gaps = automatic.slice(1).map((e, i) => (e.at - automatic[i].at) / 86400).sort((a, b) => a - b);
+  const center = Math.floor(gaps.length / 2);
+  const median = gaps.length ? (gaps[center] + gaps[Math.floor((gaps.length - 1) / 2)]) / 2 : null;
+  const days = new Intl.NumberFormat(locale, {style: "unit", unit: "day", maximumFractionDigits: 2});
+  const credits = recent.filter(e => e.item.resetType === "reset_credit").length;
+  const stats = dashboard.stats;
+  // The feed caps individual records. Its aggregate counts cover all providers only.
+  const totals = !excludedProviders.size && dashboard.events?.length >= 100 && stats?.total > recent.length;
+  const values = [[t.automatic, t.times.replace("{n}", totals ? stats.directReset : automatic.length)],
+    [t.issued, t.times.replace("{n}", totals ? stats.resetCredit : credits)],
+    [t.median, median == null ? "—" : days.format(median)],
+    [t.last, automatic.length ? shortDay(dayDate(automatic.at(-1).day)) : "—"]];
   const box = $("stats");
   box.replaceChildren();
-  const days = value => value == null ? "—" : new Intl.NumberFormat(locale,
-    {style: "unit", unit: "day", maximumFractionDigits: 2}).format(value);
-  const median = stats.total >= 3 && stats.medianIntervalDays != null;
-  const since = days(stats.daysSinceLast);
-  const values = [[t.recent, stats.total], [t.automatic, stats.directReset], [t.reset_credit, stats.resetCredit],
-    median ? [t.median, days(stats.medianIntervalDays)] : [t.since, since]];
   for (const [label, value] of values) {
     const cell = add(box, "div");
     add(cell, "small", label);
-    add(cell, "strong", dashboard.cloudAvailable === false ? "—" : value ?? "—");
+    add(cell, "strong", dashboard.cloudAvailable === false ? "—" : value);
   }
-  $("last").textContent = median ? t.since + " · " + since : "";
 }
 
-function showPublic(now) {
-  const box = $("forecast");
+function pillLabel(e) {
+  if (e.account) return e.w ? t.shortNatural : t.shortExpiry;
+  const type = {confirmed: t.shortReset, announced: t.shortForecast, reset_credit: t.shortCredit};
+  return vendors[e.provider] + " " + (e.estimate ? t.local : type[e.kind] || t[e.kind]);
+}
+
+function renderMonth() {
+  const date = dayDate(selectedDay);
+  date.setDate(1);
+  const prefix = selectedDay.slice(0, 7);
+  $("month").textContent = date.toLocaleDateString(locale, {year: "numeric", month: "long"});
+  const month = scheduleData.entries.filter(e => e.day.startsWith(prefix));
+  const counts = [[t.automatic, "confirmed"], [t.issued, "reset_credit"], [t.natural, "natural"], [t.expiry, "expiry"]];
+  $("month-summary").textContent = counts.map(([label, kind], i) => {
+    const n = month.filter(e => e.kind === kind && (e.account || e.confirmed)).length;
+    return label + " " + (i < 2 ? t.times : t.entries).replace("{n}", n);
+  }).join(" · ");
+  const box = $("calendar");
   box.replaceChildren();
-  upcoming = [];
-  historyItems = (dashboard.events || []).filter(item => types.includes(item.resetType));
-  const tomorrow = new Date(now * 1000);
-  tomorrow.setHours(24, 0, 0, 0);
-  nextChange = tomorrow.getTime() / 1000;
-  for (const item of dashboard.forecasts || dashboard.dailyForecast || []) {
-    if (!types.includes(item.resetType) || item.kind === "scheduled_reset") continue;
-    const start = item.windowStartAt || item.expectedAt;
-    const deadline = Math.min(item.expiresAt ?? Infinity, item.windowEndAt || start);
-    if (item.phase === "confirmed" || item.status === "completed") {
-      historyItems.push({...item, phase: "confirmed"});
-    } else if (deadline <= now || item.expired || item.phase === "expired") {
-      if (item.origin !== "file") historyItems.push({...item, phase: "expired"});
-    } else if (start && ["announced", "rolling_out"].includes(item.phase)) {
-      nextChange = Math.min(nextChange, start > now ? start : deadline, deadline);
-      upcoming.push(item);
-      showItem(box, item, now);
+  const offset = (date.getDay() + 6) % 7;
+  const end = dayDate(selectedDay);
+  end.setMonth(end.getMonth() + 1, 0);
+  const length = Math.ceil((offset + end.getDate()) / 7) * 7;
+  date.setDate(1 - offset);
+  for (let i = 0; i < 7; i++) {
+    add(box, "small", new Date(2024, 0, i + 1).toLocaleDateString(locale, {weekday: "short"}));
+  }
+  for (let i = 0; i < length; i++, date.setDate(date.getDate() + 1)) {
+    const key = dateKey(date), events = scheduleData.byDay.get(key) || [];
+    // Surface distinct kinds before repeating a busy account's windows.
+    const distinct = [...new Set(events.map(e => e.kind))].map(kind => events.find(e => e.kind === kind));
+    const visible = [...distinct, ...events.filter(e => !distinct.includes(e))].slice(0, 3);
+    const cell = add(box, "button", "", "day " + (visible[0]?.kind || "plain") + (key.startsWith(prefix) ? "" : " outside"));
+    cell.dataset.day = key;
+    cell.disabled = !validDate(key);
+    if (key === currentDay) cell.setAttribute("aria-current", "date");
+    cell.setAttribute("aria-pressed", String(key === selectedDay));
+    const number = add(cell, "span", String(date.getDate()), "number");
+    if (events.length > visible.length) add(number, "small", "+" + (events.length - visible.length));
+    for (const event of visible) {
+      const label = pillLabel(event);
+      const pill = add(cell, "span", label, "pill " + event.kind);
+      pill.dataset.compact = label.replace("Antigravity ", "AG ");
     }
+    cell.title = [key, ...events.map(e => pillLabel(e) + (e.account ? " · " + e.account.label : ""))].join(" · ");
+    cell.setAttribute("aria-label", cell.title);
+    cell.addEventListener("click", () => {
+      selectDay(key);
+      Array.from(box.children).find(n => n.dataset.day === key)?.focus?.({preventScroll: true});
+    });
   }
-  if (!upcoming.length) {
+  const legend = $("legend");
+  legend.replaceChildren();
+  for (const [kind, label] of [["confirmed", t.auto], ["announced", t.announced], ["reset_credit", t.cards],
+    ["natural", t.natural], ["expiry", t.expiry], ["promo_boost", t.promo_boost], ["incident_compensation", t.incident_compensation]]) {
+    add(legend, "small", label, "signal " + kind);
+  }
+}
+
+function eventCard(e) {
+  const card = add($("timeline"), "article", "", "entry");
+  const head = add(card, "div", "", "line");
+  const label = e.estimate ? t.local : e.kind === "reset_credit" ? t.cards : t[e.kind];
+  add(head, "span", label, "badge signal " + e.kind + (e.upcoming ? " cr-dot-live" : ""));
+  add(head, "span", vendors[e.provider], "badge " + e.provider);
+  if (e.account) renderAccount(card, head, e);
+  else renderPublic(card, head, e);
+}
+
+function renderPublic(card, head, e) {
+  const {item} = e;
+  if (e.kind !== item.resetType && item.resetType !== "direct_reset") add(head, "span", t[item.resetType], "badge " + item.resetType);
+  if (item.phase === "rolling_out" && e.upcoming) add(head, "small", t.rolling_out);
+  if (item.origin !== "file") {
+    add(card, "h3", localized(item, "title"));
+    add(card, "small", [item.authorHandle || item.sourceLabel, timestamp(item.occurredAt)].filter(Boolean).join(" · "));
+  }
+  const note = localized(item, "receiptNote");
+  if (e.start != null || !note) add(card, "p", timeWindow(e));
+  if (e.upcoming) countdown(card, e);
+  const scope = item.scopeKnown ? localized(item, "scope") : t.scopeUnknown;
+  const basis = [t[item.estimateBasis], scope].filter(Boolean).join(" · ");
+  if (basis) add(card, "small", basis);
+  if (note) add(card, "p", note, "note");
+  if (item.origin !== "file") quote(card, item);
+}
+
+function renderAccount(card, head, e) {
+  const {account, info, w} = e;
+  add(head, "b", account.label);
+  const plan = account.subscription?.planType || account.planType;
+  if (plan && plan !== "unknown") {
+    const title = {prolite: "Pro Lite", promax: "Pro Max", self_serve_business_prolite: "Business Pro Lite"}[plan];
+    add(head, "span", title || plan.replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()), "badge plan");
+  }
+  if (info) {
+    showExpiry(add(card, "div", "", "line expiry-row"), account, info);
+    return;
+  }
+  const credits = account.resetCredits;
+  const stale = credits?.stale || credits?.credits?.some(c =>
+    c.status === "available" && c.expiresAt != null && c.expiresAt <= scheduleData.now);
+  if (credits?.availableCount > 0 && !stale) add(head, "span", t.cards + " × " + credits.availableCount, "badge reset_credit");
+  const heading = add(card, "div", "", "row");
+  const title = windowName(w);
+  add(heading, "b", title);
+  add(heading, "b", w.remainingPercent + "% " + t.remaining);
+  const bar = add(card, "progress", "", w.remainingPercent <= 15 ? "low" : "");
+  bar.max = 100;
+  bar.value = w.remainingPercent;
+  bar.setAttribute("aria-label", title + " · " + t.remaining);
+  const row = add(card, "div", "", "row");
+  add(row, "small", new Date(w.resetsAt * 1000).toLocaleTimeString(locale, {hour12: false}));
+  add(row, "strong", "", "countdown").dataset.reset = w.resetsAt;
+}
+
+function renderDay() {
+  const heading = $("day-heading"), date = dayDate(selectedDay);
+  heading.replaceChildren();
+  add(heading, "h2", shortDay(date));
+  if (selectedDay === currentDay) add(heading, "span", t.dayToday, "badge natural");
+  add(heading, "small", String(date.getFullYear()));
+  const box = $("timeline");
+  box.replaceChildren();
+  const {byDay, latest, nearest} = scheduleData;
+  for (const event of byDay.get(selectedDay) || []) eventCard(event);
+  if (!box.children.length) {
     const empty = add(box, "div", "", "empty");
-    add(empty, "b", dashboard.cloudAvailable === false ? t.offlineFeed : t.none);
-    add(empty, "p", "@thsottiaux · @ajambrosino · " + t.official);
+    add(empty, "p", t.empty);
+    if (latest) action(empty, t.latest, () => selectDay(latest.day));
+    if (nearest) action(empty, t.nearest, () => selectDay(nearest.day));
   }
-  historyItems.sort((a, b) => itemTime(b) - itemTime(a));
-  showStats();
-  calendar();
-  timeline();
+}
+
+function renderSources() {
+  const box = $("sources");
+  box.replaceChildren();
+  box.hidden = !Object.keys(vendors).some(enabled);
+  if (box.hidden) return;
+  add(box, "h3", t.sources);
+  for (const [provider, {host, people}] of Object.entries(sources)) {
+    if (!enabled(provider)) continue;
+    const row = add(box, "div", "", "line");
+    add(row, "b", vendors[provider], provider);
+    const state = dashboard.providers?.[provider]?.status;
+    const status = ["operational", "degraded", "outage"].includes(state) ? state : "offline";
+    add(row, "small", t[status], "signal " + status);
+    openSource(row, "https://" + host + "/", host);
+    const links = add(box, "div", "", "line handles");
+    for (const [name, handle] of people) openSource(links, "https://x.com/" + handle.slice(1), name + " " + handle);
+  }
+}
+
+function renderDrawer() {
+  const box = $("unscheduled");
+  box.replaceChildren();
+  for (const account of scheduleData.accounts) {
+    const info = expiryInfo(account, currentDay);
+    const idle = (account.windows || []).filter(w => w.idle || w.resetsAt == null);
+    const problem = ["unauthenticated", "unsupported", "error"].includes(account.status);
+    if (info?.official && !idle.length && !problem) continue;
+    const row = add(box, "div", "", "detail");
+    add(row, "b", vendors[providerFor(account)] + " · " + account.label);
+    if (problem) add(row, "p", t[account.status]);
+    for (const w of idle) add(row, "p", windowName(w) + " · " + (w.idle ? t.idle : t.noTime));
+    if (!info) showExpiry(add(row, "div", "", "line expiry-row"), account, null);
+    else if (!info.official) action(row, t.noteDate + " · " + info.date, () => selectDay(info.date));
+  }
+  const other = dashboard.otherInstances || [];
+  if (other.length && !excludedProviders.size) add(box, "p", t.others + other.map(a => a.label).join(" · "));
+  $("manage").hidden = !box.children.length;
+}
+
+function renderIncidents() {
   const incidents = $("incidents");
   incidents.replaceChildren();
   for (const item of dashboard.incidents || []) {
+    if (!enabled(item.provider)) continue;
     const row = add(incidents, "div", "", "detail");
     const info = add(row, "div", "", "line");
     add(info, "b", vendors[item.provider]);
@@ -792,8 +911,7 @@ function render(data) {
   dashboard = data;
   const stamp = data.checkedAt ? t.updated + " " + timestamp(data.checkedAt) : t.unavailable;
   $("status").textContent = stamp + (data.cloudAvailable === false ? " · " + t.offlineFeed : "");
-  showAccounts();
-  showPublic(Math.floor(Date.now() / 1000));
+  updateCalendar();
   $("bonus").hidden = true;
   const local = data.localCodex;
   const main = local ? (local.available ? local : null) : data.rateLimits;
@@ -805,8 +923,10 @@ function render(data) {
     $("plan").hidden = !main.planType;
     $("plan").textContent = (main.planType || "").replaceAll("_", " ");
     $("windows").replaceChildren();
-    gauge("primary", main.primary);
-    gauge("secondary", main.secondary);
+    if (!$("windows").hidden) {
+      gauge("primary", main.primary);
+      gauge("secondary", main.secondary);
+    }
     creditSummary = main.rateLimitResetCredits || data.resetCredits;
     creditBalance = main.credits;
     showCredits(creditSummary, creditBalance);
@@ -829,7 +949,13 @@ async function refresh(force = false) {
       $("status").textContent = t.loading;
 
       if ([0, 300, 900, 1800].includes(init.state?.interval)) $("interval").value = String(init.state.interval);
-      showAccountDates = init.state?.showAccountDates !== false;
+      const {excludedProviders: providers, excludedAccounts: accounts} = init.state || {};
+      if (Array.isArray(providers)) for (const key of providers) {
+        if (typeof key === "string" && Object.hasOwn(vendors, key)) excludedProviders.add(key);
+      }
+      if (Array.isArray(accounts)) for (const key of accounts) {
+        if (accountKey(key)) excludedAccounts.add(key);
+      }
       for (const [key, date] of Object.entries(init.state?.manualExpiry || {})) {
         if (accountKey(key) && validDate(date)) manualExpiry[key] = date;
       }
@@ -843,7 +969,10 @@ async function refresh(force = false) {
     render(result.structuredContent || JSON.parse(result.content[0].text));
   } catch {
     $("status").textContent = t.unavailable;
-    if (!dashboard.checkedAt) $("forecast").textContent = t.offlineFeed;
+    if (!dashboard.checkedAt) {
+      dashboard.cloudAvailable = false;
+      updateCalendar();
+    }
   } finally {
     busy = $("refresh").disabled = false;
     schedule();
